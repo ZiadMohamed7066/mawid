@@ -1,0 +1,27 @@
+# Local services for development: database, queue store, and a fake email inbox.
+# Start: docker compose up -d     Stop: docker compose down
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mawid
+      POSTGRES_PASSWORD: mawid
+      POSTGRES_DB: mawid
+    ports:
+      - "5433:5432" # 5433 on your PC, because a local Postgres already uses 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  mailpit: # catches every email the app sends; view them at http://localhost:8025
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # web inbox
+
+volumes:
+  pgdata:

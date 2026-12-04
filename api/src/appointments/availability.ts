@@ -1,0 +1,57 @@
+import { DateTime } from 'luxon';
+
+// Pure functions (no database), so they are easy to unit-test. See availability.spec.ts.
+
+export type Block = { startTime: string; endTime: string }; // "09:00", in the clinic's timezone
+export type Busy = { startsAt: Date; endsAt: Date }; // existing appointments
+
+/** Free start times (UTC ISO strings) for one staff member on one day. */
+export function freeSlots(opts: {
+  date: string; // "2026-12-07", a day in the clinic's timezone
+  timezone: string; // "Africa/Cairo"
+  blocks: Block[];
+  durationMin: number;
+  busy: Busy[];
+  now: Date;
+}): string[] {
+  const slots: string[] = [];
+  const step = { minutes: opts.durationMin };
+
+  for (const block of opts.blocks) {
+    const blockEnd = DateTime.fromISO(`${opts.date}T${block.endTime}`, {
+      zone: opts.timezone,
+    });
+    let start = DateTime.fromISO(`${opts.date}T${block.startTime}`, {
+      zone: opts.timezone,
+    });
+
+    // Back-to-back slots, each as long as the service, that fit fully inside the block.
+    while (start.plus(step).toMillis() <= blockEnd.toMillis()) {
+      const slotStart = start.toJSDate();
+      const slotEnd = start.plus(step).toJSDate();
+      const overlaps = opts.busy.some(
+        (b) => b.startsAt < slotEnd && slotStart < b.endsAt,
+      );
+      if (slotStart > opts.now && !overlaps)
+        slots.push(slotStart.toISOString());
+      start = start.plus(step);
+    }
+  }
+  return slots.sort();
+}
+
+/** 0 = Sunday ... 6 = Saturday, for a date in the given timezone. */
+export function weekdayOf(date: string, timezone: string) {
+  return DateTime.fromISO(date, { zone: timezone }).weekday % 7; // luxon: Monday=1 ... Sunday=7
+}
+
+/** The UTC start and end of a calendar day in the clinic's timezone. */
+export function dayRange(date: string, timezone: string) {
+  const start = DateTime.fromISO(date, { zone: timezone }).startOf('day');
+  return { from: start.toJSDate(), to: start.plus({ days: 1 }).toJSDate() };
+}
+
+/** The calendar date ("2026-12-07") of an instant, as seen in the clinic's timezone. */
+export function localDate(instant: Date, timezone: string) {
+  return DateTime.fromJSDate(instant, { zone: timezone }).toISODate()!;
+}

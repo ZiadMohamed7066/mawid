@@ -1,0 +1,73 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { Dict } from "@/i18n";
+import { api, type Me } from "@/lib/api";
+import { AppointmentsTab } from "./AppointmentsTab";
+import { ServicesTab } from "./ServicesTab";
+import { StaffTab } from "./StaffTab";
+
+const TABS = ["appointments", "services", "staff"] as const;
+
+export function Dashboard({ lang, t }: { lang: string; t: Dict }) {
+  const router = useRouter();
+  const [me, setMe] = useState<Me | null>(null);
+  const [tab, setTab] = useState<(typeof TABS)[number]>("appointments");
+  const d = t.dashboard;
+
+  useEffect(() => {
+    // Not logged in (401) -> go to the login page.
+    api<Me>("/auth/me")
+      .then(setMe)
+      .catch(() => router.replace(`/${lang}/login`));
+  }, [lang, router]);
+
+  async function logout() {
+    await api("/auth/logout", { method: "POST" });
+    router.push(`/${lang}`);
+  }
+
+  if (!me) return <p>{d.loading}</p>;
+  const props = { me, lang, t };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">{me.tenant.name}</h1>
+          <p className="text-slate-600">
+            {me.name} · {t.roles[me.role]}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link href={`/${lang}/c/${me.tenant.slug}`} target="_blank" className="btn-light">
+            {d.bookingPage}
+          </Link>
+          <button onClick={logout} className="btn-light">
+            {d.logout}
+          </button>
+        </div>
+      </div>
+
+      <nav className="flex gap-2 border-b border-slate-200">
+        {TABS.map((name) => (
+          <button
+            key={name}
+            onClick={() => setTab(name)}
+            className={`-mb-px border-b-2 px-4 py-2 font-semibold ${
+              tab === name ? "border-teal-700 text-teal-700" : "border-transparent text-slate-500"
+            }`}
+          >
+            {d[name]}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "appointments" && <AppointmentsTab {...props} />}
+      {tab === "services" && <ServicesTab {...props} />}
+      {tab === "staff" && <StaffTab {...props} />}
+    </div>
+  );
+}

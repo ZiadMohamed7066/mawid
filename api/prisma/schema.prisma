@@ -1,0 +1,116 @@
+// The database tables. After changing this file run: npx prisma migrate dev --name <what-changed>
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// One clinic = one tenant. Every other table points back to a tenant,
+// and every query filters by tenantId so clinics never see each other's data.
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique // used in the public booking URL: /c/<slug>
+  timezone  String   @default("Africa/Cairo")
+  createdAt DateTime @default(now())
+
+  users        User[]
+  services     Service[]
+  workingHours WorkingHours[]
+  patients     Patient[]
+  appointments Appointment[]
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  STAFF
+}
+
+// shortcut: a user belongs to exactly one clinic, add a Membership table if one person must work at several clinics.
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id])
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role
+  createdAt    DateTime @default(now())
+
+  workingHours WorkingHours[]
+  appointments Appointment[]
+}
+
+model Service {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  nameAr      String
+  nameEn      String
+  durationMin Int
+  price       Int // shortcut: whole currency units (EGP/SAR), switch to Decimal if prices need fractions.
+  createdAt   DateTime @default(now())
+
+  appointments Appointment[]
+}
+
+// One row per working block, e.g. Sunday 09:00-13:00. A staff member can have several per day.
+model WorkingHours {
+  id        String @id @default(cuid())
+  tenantId  String
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  staffId   String
+  staff     User   @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  weekday   Int // 0 = Sunday ... 6 = Saturday
+  startTime String // "09:00" in the clinic's timezone
+  endTime   String // "17:00"
+
+  @@index([staffId])
+}
+
+model Patient {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  name      String
+  phone     String
+  email     String?
+  createdAt DateTime @default(now())
+
+  appointments Appointment[]
+
+  @@unique([tenantId, phone]) // the same phone books again -> same patient
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CONFIRMED
+  DONE
+  NO_SHOW
+  CANCELLED
+}
+
+// Times are stored in UTC (timestamptz). A database constraint added in the
+// migration SQL stops two active appointments overlapping for the same staff member.
+model Appointment {
+  id        String            @id @default(cuid())
+  tenantId  String
+  tenant    Tenant            @relation(fields: [tenantId], references: [id])
+  staffId   String
+  staff     User              @relation(fields: [staffId], references: [id])
+  patientId String
+  patient   Patient           @relation(fields: [patientId], references: [id])
+  serviceId String
+  service   Service           @relation(fields: [serviceId], references: [id])
+  startsAt  DateTime          @db.Timestamptz(3)
+  endsAt    DateTime          @db.Timestamptz(3)
+  status    AppointmentStatus @default(BOOKED)
+  createdAt DateTime          @default(now())
+
+  @@index([tenantId, startsAt])
+}

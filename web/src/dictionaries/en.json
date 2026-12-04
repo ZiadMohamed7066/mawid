@@ -1,0 +1,86 @@
+{
+  "appName": "Mawid",
+  "home": {
+    "title": "Online booking for your clinic",
+    "subtitle": "Patients book in Arabic or English in seconds. You manage everything from one dashboard.",
+    "signup": "Create your clinic",
+    "login": "Log in"
+  },
+  "auth": {
+    "loginTitle": "Log in",
+    "signupTitle": "Create your clinic",
+    "clinicName": "Clinic name",
+    "slug": "Booking link",
+    "slugHint": "Lowercase letters, numbers and dashes. Patients book at /c/your-link",
+    "timezone": "City",
+    "name": "Your name",
+    "email": "Email",
+    "password": "Password (8+ characters)",
+    "submitLogin": "Log in",
+    "submitSignup": "Create clinic",
+    "noAccount": "No account yet?",
+    "haveAccount": "Already have an account?"
+  },
+  "timezones": {
+    "Africa/Cairo": "Cairo",
+    "Asia/Riyadh": "Riyadh",
+    "Asia/Dubai": "Dubai",
+    "Asia/Qatar": "Doha"
+  },
+  "dashboard": {
+    "appointments": "Appointments",
+    "services": "Services",
+    "staff": "Staff",
+    "logout": "Log out",
+    "bookingPage": "Your booking page",
+    "date": "Date",
+    "noAppointments": "No appointments on this day.",
+    "time": "Time",
+    "patient": "Patient",
+    "service": "Service",
+    "staffMember": "With",
+    "status": "Status",
+    "nameAr": "Name (Arabic)",
+    "nameEn": "Name (English)",
+    "duration": "Duration (minutes)",
+    "price": "Price",
+    "add": "Add",
+    "delete": "Delete",
+    "role": "Role",
+    "workingHours": "Working hours",
+    "save": "Save",
+    "saved": "Saved",
+    "dayOff": "Day off",
+    "noServices": "No services yet. Add your first one.",
+    "loading": "Loading..."
+  },
+  "statuses": {
+    "BOOKED": "Booked",
+    "CONFIRMED": "Confirmed",
+    "DONE": "Done",
+    "NO_SHOW": "No show",
+    "CANCELLED": "Cancelled"
+  },
+  "roles": {
+    "OWNER": "Owner",
+    "ADMIN": "Admin",
+    "STAFF": "Staff"
+  },
+  "weekdays": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+  "booking": {
+    "title": "Book an appointment",
+    "chooseService": "Service",
+    "chooseStaff": "Doctor / specialist",
+    "chooseDate": "Day",
+    "chooseTime": "Pick a time",
+    "noSlots": "No free times on this day. Try another day.",
+    "yourName": "Your name",
+    "phone": "Phone number",
+    "emailOptional": "Email (optional, for a reminder)",
+    "confirm": "Confirm booking",
+    "success": "Your appointment is booked! See you on",
+    "bookAnother": "Book another",
+    "notFound": "This clinic was not found.",
+    "minutes": "min"
+  }
+}

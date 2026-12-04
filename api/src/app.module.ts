@@ -1,0 +1,25 @@
+import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { AuthModule } from './auth/auth.module.js';
+import { ServicesModule } from './services/services.module.js';
+import { StaffModule } from './staff/staff.module.js';
+import { AppointmentsModule } from './appointments/appointments.module.js';
+import { PublicModule } from './public/public.module.js';
+
+@Module({
+  imports: [
+    // Redis connection used by every background-job queue.
+    BullModule.forRoot({
+      connection: {
+        host: process.env.REDIS_HOST,
+        port: Number(process.env.REDIS_PORT ?? 6379),
+      },
+    }),
+    AuthModule, // first: its guard protects every route below
+    ServicesModule,
+    StaffModule,
+    AppointmentsModule,
+    PublicModule,
+  ],
+})
+export class AppModule {}

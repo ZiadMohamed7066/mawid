@@ -1,0 +1,163 @@
+# Mawid · موعد
+
+**Online appointment booking for clinics — Arabic & English, built for Egypt and the Gulf.**
+
+Clinics sign up and get their own private workspace. They add services and staff working hours,
+and patients book through a public page in Arabic (RTL) or English — no account needed.
+Patients get an email reminder before their visit.
+
+![Arabic dashboard](docs/dashboard-ar.png)
+
+---
+
+## Phase 1 — what works today
+
+- **Multi-tenant**: every clinic's data is isolated (tested: clinic B gets `404` on clinic A's data)
+- **Auth**: signup creates the clinic + owner; login with an httpOnly cookie (JWT); roles **Owner / Admin / Staff** (staff get `403` on owner-only actions)
+- **Services**: name in Arabic and English, duration, price (shown as EGP / SAR / AED / QAR by the clinic's city)
+- **Staff & working hours**: weekly schedule per staff member
+- **Availability engine**: free slots computed in the clinic's timezone (Cairo, Riyadh, Dubai, Doha — including Egypt's summer time)
+- **Public booking page** `/{ar|en}/c/{clinic-link}`: pick service → specialist → day → time → book
+- **No double-booking, ever**: a PostgreSQL exclusion constraint rejects overlapping appointments, even when two patients click the same slot at the same moment (tested with concurrent requests)
+- **Dashboard**: appointments per day, change status (booked / confirmed / done / no-show / cancelled)
+- **Email reminders**: a BullMQ background job sends a bilingual reminder 24h before; cancelling removes it
+- **Full Arabic / English** with RTL layout, one click to switch
+
+## Tech stack
+
+| Part | Tech |
+|---|---|
+| Backend | **NestJS 12** (TypeScript, ES modules) |
+| Database | **PostgreSQL 17** + **Prisma 6** |
+| Background jobs | **Redis** + **BullMQ** |
+| Validation | **Zod** (one schema = runtime check + TypeScript type) |
+| Frontend | **Next.js 16** (App Router) + **Tailwind CSS 4** |
+| Dates | **Luxon** (backend), built-in `Intl` (frontend) |
+| Tests | **Vitest** + **Supertest** against a real database |
+| Local services | **Docker Compose** (Postgres, Redis, Mailpit for emails) |
+
+## Architecture
+
+A **modular monolith**: one NestJS app split into feature modules. Simpler to run and debug than
+microservices at this size, and each module can be split out later if it ever needs to be.
+
+```
+ Browser ──▶ Next.js (localhost:3000)          /ar/... and /en/... pages
+               │  /api/*  is forwarded to the API (same origin, so the login cookie just works)
+               ▼
+            NestJS API (localhost:3001)
+               ├── auth/          signup, login, global guard (401 / 403)
+               ├── services/      what the clinic offers
+               ├── staff/         team + working hours
+               ├── appointments/  slots, booking, status, reminder worker
+               └── public/        booking page endpoints (no login)
+               │                 │
+               ▼                 ▼
+          PostgreSQL          Redis ──▶ BullMQ worker ──▶ email (Mailpit in dev)
+```
+
+```
+Mawid/
+├── docker-compose.yml        Postgres, Redis, Mailpit
+├── api/                      NestJS backend
+│   ├── prisma/schema.prisma  the database tables
+│   ├── prisma/migrations/    SQL history (incl. the no-overlap constraint)
+│   ├── src/<feature>/        module + controller + service + schemas per feature
+│   └── test/app.e2e-spec.ts  end-to-end tests
+└── web/                      Next.js frontend
+    └── src/
+        ├── app/[lang]/       every page, under /ar or /en
+        ├── dictionaries/     ar.json, en.json (all UI text)
+        └── lib/              api client, date/money formatting
+```
+
+---
+
+## Run it in VS Code
+
+**You need:** Node.js 20+, Docker Desktop (running), VS Code.
+
+1. Open the folder: **File → Open Folder… → `Desktop/Mawid`**. Accept the recommended extensions popup.
+2. Open a terminal (**Terminal → New Terminal**) and start the database, Redis and the email inbox:
+   ```bash
+   docker compose up -d
+   ```
+3. **Backend** — in that terminal:
+   ```bash
+   cd api
+   npx npm@12 install          # see "Notes" below for why npx npm@12
+   npx prisma migrate dev      # creates the tables
+   npm run start:dev           # API on http://localhost:3001
+   ```
+4. **Frontend** — open a second terminal (the **+** button in the terminal panel):
+   ```bash
+   cd web
+   npm install
+   npm run dev                 # app on http://localhost:3000
+   ```
+5. Open **http://localhost:3000** → create your clinic → add a service → open the **Staff** tab and set working hours → click **"Your booking page"** and book.
+6. Emails (reminders) land in Mailpit: **http://localhost:8025**
+
+> `api/.env` holds local development settings. For a fresh copy: `cp api/.env.example api/.env`.
+
+### Tests
+
+```bash
+cd api
+npm test            # unit tests: slot calculation, timezones (no database needed)
+npm run test:e2e    # whole API against the real database (docker compose must be up)
+```
+
+### Useful commands
+
+| Command (in `api/`) | What it does |
+|---|---|
+| `npx prisma studio` | browse and edit the database in your browser |
+| `npx prisma migrate dev --name <change>` | after editing `schema.prisma` |
+| `npm run build` | compile the API |
+
+| Command (in `web/`) | What it does |
+|---|---|
+| `npm run build` | production build (also type-checks) |
+| `npm run lint` | ESLint |
+
+---
+
+## Design decisions (good interview talking points)
+
+1. **Tenant isolation** — every query includes `tenantId`; updates/deletes use `updateMany/deleteMany({ where: { id, tenantId } })` so another clinic's id simply matches nothing (404).
+2. **Double-booking prevention** — checked twice: the app only accepts a currently free slot, and the database has
+   `EXCLUDE USING gist ("staffId" WITH =, tstzrange("startsAt","endsAt") WITH &&)` so a race between two requests can't create an overlap.
+3. **Timezones** — times are stored in UTC (`timestamptz`); slots are computed in the clinic's timezone with Luxon, so 09:00 in Cairo is 07:00 UTC in winter and 06:00 UTC in summer.
+4. **Security** — scrypt password hashes, constant-time login check (an unknown email takes as long as a wrong password), httpOnly cookie, roles re-read from the database on every request, input validated with Zod at every endpoint.
+5. **Background jobs** — reminders are delayed BullMQ jobs with the appointment id as job id, so cancelling an appointment removes its reminder; failed sends retry with backoff.
+6. **i18n without a library** — the Next.js-documented `[lang]` + dictionaries pattern; TypeScript fails the build if `ar.json` misses a key.
+
+## Known shortcuts (Phase 2 candidates)
+
+Marked in the code with `shortcut:` comments.
+
+- Owner sets a first password for staff — email invitations later
+- One working block per day in the UI (the API already accepts split shifts)
+- A user belongs to one clinic (add a Membership table for multi-clinic staff)
+- Prices are whole numbers
+- No refresh tokens / password reset yet; the login cookie lasts 7 days
+- No rate limiting on the public booking endpoint yet
+- Not yet: real-time calendar (WebSockets), Paymob subscriptions, analytics, deployment + CI
+
+## Working offline
+
+Once installed, the project needs **no internet**:
+
+- Docker images (Postgres, Redis, Mailpit) are stored locally after the first `docker compose up`.
+- All packages, the Prisma engine and the **Cairo font** live in `node_modules` (the font comes from `@fontsource-variable/cairo`, not Google Fonts).
+- Next.js docs for the exact installed version are in `web/node_modules/next/dist/docs/`.
+
+Only these need internet: a fresh `npm install` (after deleting `node_modules`), adding new packages, and `git push`.
+Skip `npx npm@12 install` when `api/node_modules` already exists — the packages are already there.
+
+## Notes
+
+- **npm**: npm 11.3.0 crashes on this dependency tree (`Cannot read properties of null (reading 'edgesOut')`, a bug in npm itself), so the API was installed with npm 12 through `npx npm@12`. Updating npm globally (`npm install -g npm@latest`) fixes it for good. npm 12 asks before running install scripts; the approved ones (Prisma's) are listed under `allowScripts` in `api/package.json`.
+- **Ports**: Postgres runs on **5433**, because a local PostgreSQL service already uses 5432 on this PC.
+- **127.0.0.1 vs localhost**: Prisma's engine couldn't reach `localhost:5433` on this machine, so `.env` uses `127.0.0.1`.
