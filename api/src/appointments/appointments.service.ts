@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
+import { Subject } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { BookInput, SlotsQuery } from './appointments.schemas.js';
 import { dayRange, freeSlots, localDate, weekdayOf } from './availability.js';
@@ -14,6 +15,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class AppointmentsService {
+  /**
+   * Live calendar: emits a tenantId whenever that clinic's appointments change.
+   * The dashboard listens through GET /appointments/events (Server-Sent Events).
+   * shortcut: in-memory, so it only reaches dashboards connected to this API process; use Redis pub/sub when running several instances.
+   */
+  readonly changes = new Subject<string>();
+
   constructor(
     private readonly prisma: PrismaService,
     @InjectQueue('reminders') private readonly reminders: Queue,
@@ -47,6 +55,7 @@ export class AppointmentsService {
     });
     if (count === 0) throw new NotFoundException('Appointment not found');
     if (status === 'CANCELLED') await this.reminders.remove(id); // no reminder for a cancelled visit
+    this.changes.next(tenantId);
     return { id, status };
   }
 
@@ -149,6 +158,7 @@ export class AppointmentsService {
         removeOnComplete: true,
       },
     );
+    this.changes.next(tenantId); // open dashboards of this clinic refresh now
     return appointment;
   }
 }

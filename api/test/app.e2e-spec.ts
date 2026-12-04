@@ -177,4 +177,103 @@ describe('Mawid API (e2e)', () => {
       .catch((e: unknown) => e);
     expect(isOverlapError(error)).toBe(true);
   });
+
+  it('pushes live calendar updates to the same clinic only', async () => {
+    await app.listen(0); // a real port: the stream needs a real HTTP connection
+    const url = await app.getUrl();
+
+    // Sign up a clinic and return its login cookie, so fetch() can use it.
+    const cookieFor = async (name: string) => {
+      const res = await request(server)
+        .post('/auth/signup')
+        .send({
+          clinicName: name,
+          slug: `${name}-${run}`,
+          timezone: 'Africa/Cairo',
+          name: 'Dr Live',
+          email: `${name}-${run}@test.local`,
+          password: 'password123',
+        })
+        .expect(201);
+      return (res.headers['set-cookie'] as unknown as string[])[0].split(
+        ';',
+      )[0];
+    };
+    const cookieA = await cookieFor('live-a');
+    const cookieB = await cookieFor('live-b');
+
+    // Open the live stream for both clinics, like two dashboards would.
+    const open = async (cookie: string) => {
+      const res = await fetch(`${url}/appointments/events`, {
+        headers: { cookie },
+      });
+      expect(res.headers.get('content-type')).toContain('text/event-stream');
+      return res.body!.getReader();
+    };
+    const streamA = await open(cookieA);
+    const streamB = await open(cookieB);
+    // Everything a stream sends during the next `ms` milliseconds
+    // (Nest sends a lone "\n" when the stream opens, so one read is not enough).
+    const collect = async (reader: typeof streamA, ms: number) => {
+      const decoder = new TextDecoder();
+      const deadline = Date.now() + ms;
+      let text = '';
+      while (Date.now() < deadline) {
+        const timeout = new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), deadline - Date.now()),
+        );
+        const chunk = await Promise.race([reader.read(), timeout]);
+        if (!chunk || chunk.done) break;
+        text += decoder.decode(chunk.value);
+      }
+      return text;
+    };
+
+    // A patient books at clinic A.
+    const { body: me } = await request(server)
+      .get('/auth/me')
+      .set('Cookie', cookieA)
+      .expect(200);
+    const { body: service } = await request(server)
+      .post('/services')
+      .set('Cookie', cookieA)
+      .send(checkup)
+      .expect(201);
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      startTime: '09:00',
+      endTime: '17:00',
+    }));
+    await request(server)
+      .put(`/staff/${me.id}/working-hours`)
+      .set('Cookie', cookieA)
+      .send(everyDay)
+      .expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 1 })
+      .toISODate()!;
+    const { body: slots } = await request(server)
+      .get(`/public/live-a-${run}/slots`)
+      .query({ serviceId: service.id, staffId: me.id, date })
+      .expect(200);
+    await request(server)
+      .post(`/public/live-a-${run}/book`)
+      .send({
+        serviceId: service.id,
+        staffId: me.id,
+        startsAt: slots[0],
+        patient: { name: 'Live', phone: '+201000000099' },
+      })
+      .expect(201);
+
+    expect(await collect(streamA, 1000)).toContain('"changed":true'); // clinic A is told
+    expect(await collect(streamB, 500)).not.toContain('changed'); // clinic B hears nothing
+
+    await streamA.cancel();
+    await streamB.cancel();
+  });
+
+  it('refuses the live stream without login (401)', () =>
+    request(server).get('/appointments/events').expect(401));
 });

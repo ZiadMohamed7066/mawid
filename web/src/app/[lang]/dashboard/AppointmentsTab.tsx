@@ -10,13 +10,25 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
   const [date, setDate] = useState(() => todayIn(timezone));
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [error, setError] = useState("");
+  const [reload, setReload] = useState(0); // bump to fetch the day again
+  const [live, setLive] = useState(false);
   const d = t.dashboard;
 
   useEffect(() => {
     api<Appointment[]>(`/appointments?date=${date}`)
       .then(setItems)
       .catch((err) => setError(errorText(err)));
-  }, [date]);
+  }, [date, reload]);
+
+  // Live calendar: the server pushes a message when this clinic's appointments change.
+  // EventSource reconnects by itself if the connection drops.
+  useEffect(() => {
+    const events = new EventSource("/api/appointments/events");
+    events.onopen = () => setLive(true);
+    events.onerror = () => setLive(false);
+    events.onmessage = () => setReload((n) => n + 1);
+    return () => events.close();
+  }, []);
 
   async function changeStatus(id: string, status: Status) {
     try {
@@ -29,10 +41,16 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
 
   return (
     <div className="card space-y-4">
-      <label className="block max-w-xs">
-        <span className="label">{d.date}</span>
-        <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
-      </label>
+      <div className="flex items-end justify-between gap-3">
+        <label className="block max-w-xs flex-1">
+          <span className="label">{d.date}</span>
+          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <span className={`flex items-center gap-2 text-sm ${live ? "text-teal-700" : "text-slate-400"}`}>
+          <span className={`h-2 w-2 rounded-full ${live ? "bg-teal-600" : "bg-slate-300"}`} />
+          {live ? d.live : d.offline}
+        </span>
+      </div>
 
       {error && <p className="error">{error}</p>}
       {items === null && <p>{d.loading}</p>}

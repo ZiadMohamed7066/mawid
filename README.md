@@ -23,6 +23,14 @@ Patients get an email reminder before their visit.
 - **Email reminders**: a BullMQ background job sends a bilingual reminder 24h before; cancelling removes it
 - **Full Arabic / English** with RTL layout, one click to switch
 
+## Phase 2 — in progress
+
+- [x] **Live calendar**: the dashboard updates the moment a patient books or a status changes, with no refresh (Server-Sent Events, "Live" badge, auto-reconnect)
+- [ ] Paymob subscriptions (Free / Pro)
+- [ ] Analytics (bookings, no-show rate, revenue)
+- [ ] Hardening: Swagger docs, rate limiting, logs, health check, browser tests
+- [ ] Deployment + CI (GitHub Actions)
+
 ## Tech stack
 
 | Part | Tech |
@@ -132,6 +140,7 @@ npm run test:e2e    # whole API against the real database (docker compose must b
 4. **Security** — scrypt password hashes, constant-time login check (an unknown email takes as long as a wrong password), httpOnly cookie, roles re-read from the database on every request, input validated with Zod at every endpoint.
 5. **Background jobs** — reminders are delayed BullMQ jobs with the appointment id as job id, so cancelling an appointment removes its reminder; failed sends retry with backoff.
 6. **i18n without a library** — the Next.js-documented `[lang]` + dictionaries pattern; TypeScript fails the build if `ar.json` misses a key.
+7. **Live calendar with SSE, not WebSockets** — updates only flow server → browser, so Server-Sent Events are enough: built into NestJS (`@Sse`) and browsers (`EventSource`), no extra library, they pass through the same `/api` proxy so the login cookie just works, and the browser reconnects on its own. Events are filtered by clinic on the server, and a 20-second keep-alive stops proxies closing quiet connections. WebSockets would be the choice for two-way features such as chat.
 
 ## Known shortcuts (Phase 2 candidates)
 
@@ -143,7 +152,7 @@ Marked in the code with `shortcut:` comments.
 - Prices are whole numbers
 - No refresh tokens / password reset yet; the login cookie lasts 7 days
 - No rate limiting on the public booking endpoint yet
-- Not yet: real-time calendar (WebSockets), Paymob subscriptions, analytics, deployment + CI
+- Live updates go through an in-memory event stream, so they only reach dashboards connected to the same API process (use Redis pub/sub when running several API instances)
 
 ## Working offline
 
