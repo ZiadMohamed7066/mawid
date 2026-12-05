@@ -56,6 +56,36 @@ describe('Mawid API (e2e)', () => {
   it('rejects an invalid body (400)', () =>
     request(server).post('/auth/signup').send({ email: 'nope' }).expect(400));
 
+  it('makes the booking link from the clinic name when none is given', async () => {
+    const slugOf = async (clinicName: string, email: string) => {
+      const agent = request.agent(server);
+      await agent
+        .post('/auth/signup')
+        .send({
+          clinicName,
+          timezone: 'Africa/Cairo',
+          name: 'Dr Auto',
+          email: `${email}-${run}@test.local`,
+          password: 'password123',
+        })
+        .expect(201);
+      const { body: me } = await agent.get('/auth/me').expect(200);
+      return me.tenant.slug as string;
+    };
+
+    expect(await slugOf(`Smile Clinic ${run}!`, 'auto-1')).toBe(
+      `smile-clinic-${run}`,
+    );
+    // Same name again: the link gets 4 random characters, so both clinics have their own.
+    expect(await slugOf(`Smile Clinic ${run}!`, 'auto-2')).toMatch(
+      new RegExp(`^smile-clinic-${run}-[0-9a-f]{4}$`),
+    );
+    // An Arabic-only name has no English letters to use.
+    expect(await slugOf('عيادة الابتسامة', 'auto-3')).toMatch(
+      /^clinic-[0-9a-f]{4}$/,
+    );
+  });
+
   it('rejects a wrong password (401)', async () => {
     await signupClinic('clinic-p');
     await request(server)
@@ -214,6 +244,8 @@ describe('Mawid API (e2e)', () => {
     const streamB = await open(cookieB);
     // Everything a stream sends during the next `ms` milliseconds
     // (Nest sends a lone "\n" when the stream opens, so one read is not enough).
+    // A read still waiting at the deadline is kept for the next call, so no event is lost.
+    const waiting = new Map<typeof streamA, ReturnType<typeof streamA.read>>();
     const collect = async (reader: typeof streamA, ms: number) => {
       const decoder = new TextDecoder();
       const deadline = Date.now() + ms;
@@ -222,8 +254,11 @@ describe('Mawid API (e2e)', () => {
         const timeout = new Promise<null>((resolve) =>
           setTimeout(() => resolve(null), deadline - Date.now()),
         );
-        const chunk = await Promise.race([reader.read(), timeout]);
-        if (!chunk || chunk.done) break;
+        if (!waiting.has(reader)) waiting.set(reader, reader.read());
+        const chunk = await Promise.race([waiting.get(reader)!, timeout]);
+        if (!chunk) break; // deadline: the read stays in `waiting`
+        waiting.delete(reader);
+        if (chunk.done) break;
         text += decoder.decode(chunk.value);
       }
       return text;
@@ -257,7 +292,7 @@ describe('Mawid API (e2e)', () => {
       .get(`/public/live-a-${run}/slots`)
       .query({ serviceId: service.id, staffId: me.id, date })
       .expect(200);
-    await request(server)
+    const { body: booked } = await request(server)
       .post(`/public/live-a-${run}/book`)
       .send({
         serviceId: service.id,
@@ -267,8 +302,22 @@ describe('Mawid API (e2e)', () => {
       })
       .expect(201);
 
-    expect(await collect(streamA, 1000)).toContain('"changed":true'); // clinic A is told
-    expect(await collect(streamB, 500)).not.toContain('changed'); // clinic B hears nothing
+    // Clinic A gets the new appointment itself, ready to draw as a row.
+    const eventA = await collect(streamA, 1000);
+    expect(eventA).toContain('"type":"booked"');
+    expect(eventA).toContain(`"id":"${booked.id}"`);
+    expect(eventA).toContain('"name":"Live"');
+    expect(await collect(streamB, 500)).not.toContain('appointment'); // clinic B hears nothing
+
+    // A status change sends the updated row.
+    await request(server)
+      .patch(`/appointments/${booked.id}/status`)
+      .set('Cookie', cookieA)
+      .send({ status: 'CONFIRMED' })
+      .expect(200);
+    const updateA = await collect(streamA, 1000);
+    expect(updateA).toContain('"type":"updated"');
+    expect(updateA).toContain('"status":"CONFIRMED"');
 
     await streamA.cancel();
     await streamB.cancel();

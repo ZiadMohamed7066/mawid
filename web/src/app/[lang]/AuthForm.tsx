@@ -7,11 +7,18 @@ import type { Dict } from "@/i18n";
 import { api, errorText } from "@/lib/api";
 import { Field } from "./Field";
 
+/** Preview of the link the API will make from the clinic name (same rule as slugFrom in api/src/auth/auth.service.ts). */
+const slugFrom = (name: string) => {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 30).replace(/^-+|-+$/g, "");
+  return slug.length >= 3 ? slug : "clinic-…"; // an Arabic-only name gets "clinic-" + 4 random characters
+};
+
 /** The login and signup form (signup just shows more fields). */
 export function AuthForm({ mode, lang, t }: { mode: "login" | "signup"; lang: string; t: Dict }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [suggestedSlug, setSuggestedSlug] = useState("");
   const signup = mode === "signup";
   const a = t.auth;
 
@@ -21,7 +28,9 @@ export function AuthForm({ mode, lang, t }: { mode: "login" | "signup"; lang: st
     setError("");
     try {
       // The field names below match the API's schema (auth.schemas.ts), so the form data is the body.
-      await api(`/auth/${mode}`, { method: "POST", body: Object.fromEntries(new FormData(event.currentTarget)) });
+      const body = Object.fromEntries(new FormData(event.currentTarget));
+      if (!body.slug) delete body.slug; // empty link: the API makes one from the clinic name
+      await api(`/auth/${mode}`, { method: "POST", body });
       router.push(`/${lang}/dashboard`); // the API set the login cookie
     } catch (err) {
       setError(errorText(err));
@@ -35,8 +44,21 @@ export function AuthForm({ mode, lang, t }: { mode: "login" | "signup"; lang: st
 
       {signup && (
         <>
-          <Field label={a.clinicName} name="clinicName" minLength={2} />
-          <Field label={a.slug} name="slug" hint={a.slugHint} dir="ltr" pattern="[a-z0-9\-]{3,40}" />
+          <Field
+            label={a.clinicName}
+            name="clinicName"
+            minLength={2}
+            onChange={(e) => setSuggestedSlug(e.target.value.trim() ? slugFrom(e.target.value) : "")}
+          />
+          <Field
+            label={a.slug}
+            name="slug"
+            hint={a.slugHint}
+            dir="ltr"
+            pattern="[a-z0-9\-]{3,40}"
+            required={false}
+            placeholder={suggestedSlug}
+          />
           <label className="block">
             <span className="label">{a.timezone}</span>
             <select name="timezone" className="input">

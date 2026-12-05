@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dict } from "@/i18n";
-import { api, errorText, type Appointment, type Me, type Status } from "@/lib/api";
-import { formatTime, todayIn } from "@/lib/format";
+import { api, errorText, type Appointment, type AppointmentChange, type Me, type Status } from "@/lib/api";
+import { dateIn, formatDateTime, formatTime, todayIn } from "@/lib/format";
+
+// ISO times from the API all have the same format, so comparing the text sorts them by time.
+const byTime = (a: Appointment, b: Appointment) => a.startsAt.localeCompare(b.startsAt);
 
 export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict }) {
   const timezone = me.tenant.timezone;
@@ -12,23 +15,50 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0); // bump to fetch the day again
   const [live, setLive] = useState(false);
+  const [latest, setLatest] = useState<Appointment | null>(null); // newest booking: highlighted row + toast
+  const shownDate = useRef(date); // the live listener reads the current date without reconnecting
   const d = t.dashboard;
 
   useEffect(() => {
+    shownDate.current = date;
     api<Appointment[]>(`/appointments?date=${date}`)
       .then(setItems)
       .catch((err) => setError(errorText(err)));
   }, [date, reload]);
 
-  // Live calendar: the server pushes a message when this clinic's appointments change.
+  // Live calendar: the server sends each changed appointment, and we update just that row.
   // EventSource reconnects by itself if the connection drops.
   useEffect(() => {
     const events = new EventSource("/api/appointments/events");
-    events.onopen = () => setLive(true);
-    events.onerror = () => setLive(false);
-    events.onmessage = () => setReload((n) => n + 1);
+    let dropped = false;
+    events.onopen = () => {
+      setLive(true);
+      if (dropped) setReload((n) => n + 1); // changes may have happened while we were disconnected
+    };
+    events.onerror = () => {
+      setLive(false);
+      dropped = true;
+    };
+    events.onmessage = (event) => {
+      const { type, appointment } = JSON.parse(event.data) as AppointmentChange;
+      // "Which day" is decided in the clinic's timezone, not the browser's.
+      const onShownDay = dateIn(appointment.startsAt, timezone) === shownDate.current;
+      setItems((list) => {
+        if (!list) return list; // still loading: the fetch will include it
+        const others = list.filter((a) => a.id !== appointment.id); // replacing (not adding) makes repeats harmless
+        return onShownDay ? [...others, appointment].sort(byTime) : others;
+      });
+      if (type === "booked") setLatest(appointment); // only patients book, so this is never your own action
+    };
     return () => events.close();
-  }, []);
+  }, [timezone]);
+
+  // The highlight and toast disappear after a few seconds.
+  useEffect(() => {
+    if (!latest) return;
+    const timer = setTimeout(() => setLatest(null), 5000);
+    return () => clearTimeout(timer);
+  }, [latest]);
 
   async function changeStatus(id: string, status: Status) {
     try {
@@ -70,7 +100,10 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
             </thead>
             <tbody>
               {items.map((a) => (
-                <tr key={a.id} className="border-t border-slate-100">
+                <tr
+                  key={a.id}
+                  className={`border-t border-slate-100 transition-colors duration-1000 ${latest?.id === a.id ? "bg-teal-50" : ""}`}
+                >
                   <td className="py-3 font-semibold">{formatTime(a.startsAt, timezone, lang)}</td>
                   <td>
                     {a.patient.name}
@@ -100,6 +133,17 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
           </table>
         </div>
       )}
+
+      {/* Toast for a new booking. The live region is always there so screen readers announce what appears in it.
+          end-4 is a logical position: bottom-right in English, bottom-left in Arabic. */}
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 sm:start-auto sm:end-4">
+        {latest && (
+          <div className="rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">
+            <strong>{d.newBooking}:</strong> <bdi>{latest.patient.name}</bdi> ·{" "}
+            {formatDateTime(latest.startsAt, timezone, lang)}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -10,8 +10,8 @@
     "loginTitle": "Log in",
     "signupTitle": "Create your clinic",
     "clinicName": "Clinic name",
-    "slug": "Booking link",
-    "slugHint": "Lowercase letters, numbers and dashes. Patients book at /c/your-link",
+    "slug": "Booking link (optional)",
+    "slugHint": "Leave it empty and we make it from your clinic name. To choose your own: lowercase letters, numbers and dashes. Patients book at /c/your-link",
     "timezone": "City",
     "name": "Your name",
     "email": "Email",
@@ -54,7 +54,8 @@
     "noServices": "No services yet. Add your first one.",
     "loading": "Loading...",
     "live": "Live",
-    "offline": "Reconnecting..."
+    "offline": "Reconnecting...",
+    "newBooking": "New booking"
   },
   "statuses": {
     "BOOKED": "Booked",
@@ -91,6 +92,9 @@
     "success": "Your appointment is booked! See you on",
     "bookAnother": "Book another",
     "notFound": "This clinic was not found.",
+    "choiceGone": "The service or doctor you picked is no longer available, so we reset your choice. Please choose again. Your name and phone are kept.",
+    "slotTaken": "Sorry, the time you picked was just booked by someone else. Please pick another time.",
+    "closed": "This clinic isn't taking online bookings right now. Please contact the clinic directly.",
     "minutes": "min"
   }
 }

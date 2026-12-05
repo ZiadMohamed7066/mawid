@@ -19,8 +19,12 @@ export const formatDateTime = (iso: string, timezone: string, lang: string) =>
     minute: "2-digit",
   }).format(new Date(iso));
 
-/** Today's date as "2026-12-07" in the clinic's timezone ("en-CA" happens to format as YYYY-MM-DD). */
-export const todayIn = (timezone: string) => new Date().toLocaleDateString("en-CA", { timeZone: timezone });
+/** The date of a UTC time as "2026-12-07" in the clinic's timezone ("en-CA" happens to format as YYYY-MM-DD). */
+export const dateIn = (iso: string, timezone: string) =>
+  new Date(iso).toLocaleDateString("en-CA", { timeZone: timezone });
+
+/** Today's date as "2026-12-07" in the clinic's timezone. */
+export const todayIn = (timezone: string) => dateIn(new Date().toISOString(), timezone);
 
 const CURRENCY: Record<string, string> = {
   "Africa/Cairo": "EGP",

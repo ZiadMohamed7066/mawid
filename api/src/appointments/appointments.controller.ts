@@ -31,14 +31,14 @@ export class AppointmentsController {
 
   /**
    * Live calendar (Server-Sent Events): the dashboard keeps this request open and
-   * gets a message each time this clinic's appointments change, then reloads the day.
+   * gets { type, appointment } each time one of this clinic's appointments changes.
    * shortcut: the stream keeps its user until the browser disconnects; end it on logout once tokens can be revoked.
    */
   @Sse('events')
   events(@CurrentUser() user: AuthUser): Observable<MessageEvent> {
     const changes = this.appointments.changes.pipe(
-      filter((tenantId) => tenantId === user.tenantId), // only your own clinic
-      map(() => ({ data: { changed: true } })),
+      filter((change) => change.tenantId === user.tenantId), // only your own clinic
+      map(({ type, appointment }) => ({ data: { type, appointment } })),
     );
     // A comment line every 20s keeps proxies from closing a quiet connection.
     const keepAlive = interval(20_000).pipe(map(() => ({ comment: 'ping' })));

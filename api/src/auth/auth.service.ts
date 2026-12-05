@@ -4,10 +4,27 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { LoginInput, SignupInput } from './auth.schemas.js';
 import { hashPassword, verifyPassword } from './password.js';
+
+/**
+ * The booking link made from a clinic name: "Nile Dental Clinic!" -> "nile-dental-clinic".
+ * Only a-z and 0-9 are kept, so an Arabic-only name gives "" (the caller then uses "clinic-xxxx").
+ */
+export function slugFrom(name: string) {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-') // spaces, symbols and non-English letters become dashes
+    .slice(0, 30)
+    .replace(/^-+|-+$/g, ''); // no dash at the start or end
+  return slug.length >= 3 ? slug : '';
+}
+
+/** 4 random characters to make a link unique, e.g. "3fa2". */
+const suffix = () => randomBytes(2).toString('hex');
 
 @Injectable()
 export class AuthService {
@@ -18,6 +35,7 @@ export class AuthService {
 
   /** Creates the clinic and its owner together (one transaction), returns a login token. */
   async signup(input: SignupInput) {
+    const slug = input.slug ?? (await this.freeSlug(input.clinicName));
     try {
       const user = await this.prisma.user.create({
         data: {
@@ -28,7 +46,7 @@ export class AuthService {
           tenant: {
             create: {
               name: input.clinicName,
-              slug: input.slug,
+              slug,
               timezone: input.timezone,
             },
           },
@@ -48,6 +66,23 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  /**
+   * A booking link made from the clinic name that no other clinic uses yet.
+   * A clinic that types its own link and picks a taken one gets a 409 instead (it chose that exact link).
+   */
+  private async freeSlug(clinicName: string) {
+    const base = slugFrom(clinicName) || 'clinic';
+    let slug = base === 'clinic' ? `clinic-${suffix()}` : base;
+    while (
+      await this.prisma.tenant.findUnique({
+        where: { slug },
+        select: { id: true },
+      })
+    )
+      slug = `${base}-${suffix()}`;
+    return slug;
   }
 
   async login(input: LoginInput) {

@@ -18,6 +18,8 @@ Patients get an email reminder before their visit.
 - **Staff & working hours**: weekly schedule per staff member
 - **Availability engine**: free slots computed in the clinic's timezone (Cairo, Riyadh, Dubai, Doha — including Egypt's summer time)
 - **Public booking page** `/{ar|en}/c/{clinic-link}`: pick service → specialist → day → time → book
+  - the clinic only types its name: the link is made from it (`Nile Dental Clinic` → `nile-dental-clinic`, `-3fa2` added if taken, `clinic-3fa2` for an Arabic-only name), or it picks its own
+  - switching language keeps everything the patient chose and typed (a draft in `sessionStorage`, gone when the tab closes)
 - **No double-booking, ever**: a PostgreSQL exclusion constraint rejects overlapping appointments, even when two patients click the same slot at the same moment (tested with concurrent requests)
 - **Dashboard**: appointments per day, change status (booked / confirmed / done / no-show / cancelled)
 - **Email reminders**: a BullMQ background job sends a bilingual reminder 24h before; cancelling removes it
@@ -26,6 +28,8 @@ Patients get an email reminder before their visit.
 ## Phase 2 — in progress
 
 - [x] **Live calendar**: the dashboard updates the moment a patient books or a status changes, with no refresh (Server-Sent Events, "Live" badge, auto-reconnect)
+  - each event carries the changed appointment, so only that row updates (no reload of the day)
+  - a new booking is highlighted and announced with a toast (also for other days), read out by screen readers
 - [ ] Paymob subscriptions (Free / Pro)
 - [ ] Analytics (bookings, no-show rate, revenue)
 - [ ] Hardening: Swagger docs, rate limiting, logs, health check, browser tests
@@ -104,6 +108,11 @@ Mawid/
    npm run dev                 # app on http://localhost:3000
    ```
 5. Open **http://localhost:3000** → create your clinic → add a service → open the **Staff** tab and set working hours → click **"Your booking page"** and book.
+
+   **Or load demo data** (in `api/`): `npm run seed` creates "Nile Dental Clinic" with 3 doctors, a receptionist,
+   4 services, 24 patients and ~400 appointments over 4 weeks (past ones done / no-show, future ones booked / confirmed).
+   Log in as `owner@mawid.demo` (or `admin@`, `ahmed@`, `nour@mawid.demo`), password `password123`;
+   the booking page is **http://localhost:3000/ar/c/demo**. Running it again resets the demo clinic only.
 6. Emails (reminders) land in Mailpit: **http://localhost:8025**
 
 > `api/.env` holds local development settings. For a fresh copy: `cp api/.env.example api/.env`.
@@ -140,7 +149,7 @@ npm run test:e2e    # whole API against the real database (docker compose must b
 4. **Security** — scrypt password hashes, constant-time login check (an unknown email takes as long as a wrong password), httpOnly cookie, roles re-read from the database on every request, input validated with Zod at every endpoint.
 5. **Background jobs** — reminders are delayed BullMQ jobs with the appointment id as job id, so cancelling an appointment removes its reminder; failed sends retry with backoff.
 6. **i18n without a library** — the Next.js-documented `[lang]` + dictionaries pattern; TypeScript fails the build if `ar.json` misses a key.
-7. **Live calendar with SSE, not WebSockets** — updates only flow server → browser, so Server-Sent Events are enough: built into NestJS (`@Sse`) and browsers (`EventSource`), no extra library, they pass through the same `/api` proxy so the login cookie just works, and the browser reconnects on its own. Events are filtered by clinic on the server, and a 20-second keep-alive stops proxies closing quiet connections. WebSockets would be the choice for two-way features such as chat.
+7. **Live calendar with SSE, not WebSockets** — updates only flow server → browser, so Server-Sent Events are enough: built into NestJS (`@Sse`) and browsers (`EventSource`), no extra library, they pass through the same `/api` proxy so the login cookie just works, and the browser reconnects on its own. Events are filtered by clinic on the server, and a 20-second keep-alive stops proxies closing quiet connections. Each event carries the changed row (`{ type: "booked" | "updated", appointment }`) in the same shape as the list endpoint; the dashboard replaces that row by id, so a repeated event is harmless, and decides "which day" in the clinic's timezone. WebSockets would be the choice for two-way features such as chat.
 
 ## Known shortcuts (Phase 2 candidates)
 

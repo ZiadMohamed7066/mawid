@@ -52,3 +52,5 @@ export type Appointment = {
   service: { nameAr: string; nameEn: string };
   staff: { id: string; name: string };
 };
+/** A live calendar message from GET /appointments/events. */
+export type AppointmentChange = { type: "booked" | "updated"; appointment: Appointment };

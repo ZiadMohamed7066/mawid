@@ -24,4 +24,8 @@
   .error {
     @apply rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700;
   }
+  /* Something changed and the user must act (not an error they made). */
+  .notice {
+    @apply rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900;
+  }
 }

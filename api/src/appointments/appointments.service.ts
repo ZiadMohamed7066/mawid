@@ -13,14 +13,34 @@ import { dayRange, freeSlots, localDate, weekdayOf } from './availability.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The fields the dashboard shows for one appointment (list rows and live events use the same shape). */
+const ROW = {
+  id: true,
+  startsAt: true,
+  endsAt: true,
+  status: true,
+  patient: { select: { name: true, phone: true } },
+  service: { select: { nameAr: true, nameEn: true } },
+  staff: { select: { id: true, name: true } },
+} satisfies Prisma.AppointmentSelect;
+
+type AppointmentRow = Prisma.AppointmentGetPayload<{ select: typeof ROW }>;
+
+/** One change to a clinic's appointments: "booked" = a new booking, "updated" = an existing one changed. */
+export type AppointmentChange = {
+  tenantId: string;
+  type: 'booked' | 'updated';
+  appointment: AppointmentRow;
+};
+
 @Injectable()
 export class AppointmentsService {
   /**
-   * Live calendar: emits a tenantId whenever that clinic's appointments change.
+   * Live calendar: emits every change, with the changed appointment, so dashboards update that one row.
    * The dashboard listens through GET /appointments/events (Server-Sent Events).
    * shortcut: in-memory, so it only reaches dashboards connected to this API process; use Redis pub/sub when running several instances.
    */
-  readonly changes = new Subject<string>();
+  readonly changes = new Subject<AppointmentChange>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -36,15 +56,7 @@ export class AppointmentsService {
     return this.prisma.appointment.findMany({
       where: { tenantId, startsAt: { gte: from, lt: to } },
       orderBy: { startsAt: 'asc' },
-      select: {
-        id: true,
-        startsAt: true,
-        endsAt: true,
-        status: true,
-        patient: { select: { name: true, phone: true } },
-        service: { select: { nameAr: true, nameEn: true } },
-        staff: { select: { id: true, name: true } },
-      },
+      select: ROW,
     });
   }
 
@@ -55,7 +67,11 @@ export class AppointmentsService {
     });
     if (count === 0) throw new NotFoundException('Appointment not found');
     if (status === 'CANCELLED') await this.reminders.remove(id); // no reminder for a cancelled visit
-    this.changes.next(tenantId);
+    const appointment = await this.prisma.appointment.findUniqueOrThrow({
+      where: { id },
+      select: ROW,
+    });
+    this.changes.next({ tenantId, type: 'updated', appointment });
     return { id, status };
   }
 
@@ -137,7 +153,7 @@ export class AppointmentsService {
           startsAt,
           endsAt: new Date(startsAt.getTime() + service.durationMin * 60_000),
         },
-        select: { id: true, startsAt: true, endsAt: true, status: true },
+        select: ROW,
       });
     } catch (error) {
       // Two people booked the same slot at the same moment: the database constraint rejected the second one.
@@ -158,8 +174,9 @@ export class AppointmentsService {
         removeOnComplete: true,
       },
     );
-    this.changes.next(tenantId); // open dashboards of this clinic refresh now
-    return appointment;
+    this.changes.next({ tenantId, type: 'booked', appointment }); // open dashboards of this clinic show it now
+    const { id, endsAt, status } = appointment;
+    return { id, startsAt, endsAt, status }; // the patient's page needs no more than this
   }
 }
 

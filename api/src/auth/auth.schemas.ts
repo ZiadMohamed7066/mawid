@@ -9,12 +9,11 @@ export const TIMEZONES = [
 
 export const signupSchema = z.object({
   clinicName: z.string().trim().min(2).max(100),
+  // Optional: without it, the link is made from the clinic name (see slugFrom in auth.service.ts).
   slug: z
     .string()
-    .regex(
-      /^[a-z0-9-]{3,40}$/,
-      'Use 3-40 lowercase letters, numbers or dashes',
-    ),
+    .regex(/^[a-z0-9-]{3,40}$/, 'Use 3-40 lowercase letters, numbers or dashes')
+    .optional(),
   timezone: z.enum(TIMEZONES),
   name: z.string().trim().min(2).max(100),
   email: z.email().trim().toLowerCase(),

@@ -22,8 +22,10 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
   const t = getDictionary(lang);
 
   return (
-    // dir="rtl" flips the whole layout for Arabic
-    <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"} className="h-full antialiased">
+    // dir="rtl" flips the whole layout for Arabic.
+    // suppressHydrationWarning: browser extensions (Katalon, Grammarly...) add attributes to <html>;
+    // this ignores attribute differences on this one tag only, not inside the page.
+    <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"} className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full bg-slate-50 font-sans text-slate-900">
         <header className="border-b border-slate-200 bg-white">
           <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
