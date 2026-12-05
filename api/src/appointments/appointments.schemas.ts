@@ -1,6 +1,18 @@
 import { z } from 'zod';
 
-export const dayQuerySchema = z.object({ date: z.iso.date() }); // ?date=2026-12-07
+// ?date=2026-12-07 (one day) or ?date=2026-12-05&days=7 (a week view starting that day)
+export const dayQuerySchema = z.object({
+  date: z.iso.date(),
+  days: z.coerce.number().int().min(1).max(7).default(1),
+});
+export type DayQuery = z.infer<typeof dayQuerySchema>;
+
+// Move an appointment: the new day and start time, as the clinic's clock shows them.
+export const moveSchema = z.object({
+  date: z.iso.date(),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm, e.g. 09:00'),
+});
+export type MoveInput = z.infer<typeof moveSchema>;
 
 export const statusSchema = z.object({
   status: z.enum(['BOOKED', 'CONFIRMED', 'DONE', 'NO_SHOW', 'CANCELLED']),

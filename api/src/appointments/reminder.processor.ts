@@ -4,7 +4,8 @@ import { DateTime } from 'luxon';
 import nodemailer from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-// Background worker: BullMQ calls process() when a reminder job is due (see AppointmentsService.book).
+// Background worker: BullMQ calls process() when an email job is due (see AppointmentsService).
+// Job "send" = the reminder 24h before, job "moved" = the appointment got a new time.
 @Processor('reminders')
 export class ReminderProcessor extends WorkerHost {
   // In development this goes to Mailpit: open http://localhost:8025 to read the emails.
@@ -33,17 +34,24 @@ export class ReminderProcessor extends WorkerHost {
     const when = DateTime.fromJSDate(appointment.startsAt, {
       zone: appointment.tenant.timezone,
     });
+    const moved = job.name === 'moved';
     await this.mailer.sendMail({
       from: `"${appointment.tenant.name}" <no-reply@mawid.local>`,
       to: appointment.patient.email,
-      subject: `تذكير بموعدك - Appointment reminder`,
+      subject: moved
+        ? `تم تغيير موعدك - Your appointment was moved`
+        : `تذكير بموعدك - Appointment reminder`,
       text: [
         `مرحبا ${appointment.patient.name}،`,
-        `نذكرك بموعد ${appointment.service.nameAr} في ${appointment.tenant.name}`,
+        moved
+          ? `تم نقل موعد ${appointment.service.nameAr} في ${appointment.tenant.name} إلى`
+          : `نذكرك بموعد ${appointment.service.nameAr} في ${appointment.tenant.name}`,
         `${when.setLocale('ar').toFormat('cccc d LLLL، HH:mm')}`,
         '',
         `Hello ${appointment.patient.name},`,
-        `This is a reminder of your ${appointment.service.nameEn} at ${appointment.tenant.name}`,
+        moved
+          ? `Your ${appointment.service.nameEn} at ${appointment.tenant.name} was moved to`
+          : `This is a reminder of your ${appointment.service.nameEn} at ${appointment.tenant.name}`,
         `${when.setLocale('en').toFormat('cccc d LLLL, HH:mm')}`,
       ].join('\n'),
     });

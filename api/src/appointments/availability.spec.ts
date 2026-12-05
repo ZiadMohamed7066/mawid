@@ -1,4 +1,10 @@
-import { dayRange, freeSlots, localDate, weekdayOf } from './availability.js';
+import {
+  dayRange,
+  freeSlots,
+  insideHours,
+  localDate,
+  weekdayOf,
+} from './availability.js';
 
 // 2026-12-07 is a Monday. Cairo is UTC+2 in December, Riyadh is UTC+3 all year.
 const base = {
@@ -79,5 +85,51 @@ describe('date helpers', () => {
     expect(localDate(new Date('2026-12-06T23:00:00Z'), 'Africa/Cairo')).toBe(
       '2026-12-07',
     );
+  });
+});
+
+describe('insideHours', () => {
+  const day = {
+    date: '2026-12-07',
+    timezone: 'Africa/Cairo',
+    blocks: base.blocks,
+  }; // 09:00-11:00 = 07:00-09:00 UTC
+
+  it('accepts a visit fully inside a block, also at its very edges', () => {
+    const start = new Date('2026-12-07T08:30:00Z'); // 10:30 in Cairo
+    expect(
+      insideHours({ ...day, start, end: new Date('2026-12-07T09:00:00Z') }),
+    ).toBe(true);
+  });
+
+  it('refuses a visit that starts before or runs past the block', () => {
+    const early = new Date('2026-12-07T06:45:00Z'); // 08:45 in Cairo
+    expect(
+      insideHours({
+        ...day,
+        start: early,
+        end: new Date('2026-12-07T07:15:00Z'),
+      }),
+    ).toBe(false);
+    const late = new Date('2026-12-07T08:45:00Z'); // 10:45, ends 11:15
+    expect(
+      insideHours({
+        ...day,
+        start: late,
+        end: new Date('2026-12-07T09:15:00Z'),
+      }),
+    ).toBe(false);
+  });
+
+  it('refuses a day without working hours', () => {
+    const start = new Date('2026-12-07T08:00:00Z');
+    expect(
+      insideHours({
+        ...day,
+        blocks: [],
+        start,
+        end: new Date('2026-12-07T08:30:00Z'),
+      }),
+    ).toBe(false);
   });
 });

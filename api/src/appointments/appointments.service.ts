@@ -6,12 +6,31 @@ import {
 } from '@nestjs/common';
 import { AppointmentStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
+import { DateTime } from 'luxon';
 import { Subject } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { BookInput, SlotsQuery } from './appointments.schemas.js';
-import { dayRange, freeSlots, localDate, weekdayOf } from './availability.js';
+import type {
+  BookInput,
+  DayQuery,
+  MoveInput,
+  SlotsQuery,
+} from './appointments.schemas.js';
+import {
+  atLocalTime,
+  dayRange,
+  freeSlots,
+  insideHours,
+  localDate,
+  weekdayOf,
+} from './availability.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Email jobs: try 3 times (1 min, 2 min apart) if the mail server is down, then forget them.
+const RETRY = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 60_000 },
+  removeOnComplete: true,
+};
 
 /** The fields the dashboard shows for one appointment (list rows and live events use the same shape). */
 const ROW = {
@@ -47,12 +66,16 @@ export class AppointmentsService {
     @InjectQueue('reminders') private readonly reminders: Queue,
   ) {}
 
-  /** The clinic's appointments for one day (dashboard calendar). */
-  async listForDay(tenantId: string, date: string) {
+  /** The clinic's appointments for one day, or several days in a row (dashboard day and week views). */
+  async list(tenantId: string, { date, days }: DayQuery) {
     const tenant = await this.prisma.tenant.findUniqueOrThrow({
       where: { id: tenantId },
     });
-    const { from, to } = dayRange(date, tenant.timezone);
+    const lastDay = DateTime.fromISO(date)
+      .plus({ days: days - 1 })
+      .toISODate()!;
+    const { from } = dayRange(date, tenant.timezone);
+    const { to } = dayRange(lastDay, tenant.timezone);
     return this.prisma.appointment.findMany({
       where: { tenantId, startsAt: { gte: from, lt: to } },
       orderBy: { startsAt: 'asc' },
@@ -162,21 +185,92 @@ export class AppointmentsService {
       throw error;
     }
 
-    // Email reminder 24h before. If the visit is sooner than that, it is sent right away.
-    await this.reminders.add(
-      'send',
-      { appointmentId: appointment.id },
-      {
-        jobId: appointment.id, // lets us remove it if the appointment is cancelled
-        delay: Math.max(0, startsAt.getTime() - DAY_MS - Date.now()),
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 60_000 },
-        removeOnComplete: true,
-      },
-    );
+    await this.scheduleReminder(appointment.id, startsAt);
     this.changes.next({ tenantId, type: 'booked', appointment }); // open dashboards of this clinic show it now
     const { id, endsAt, status } = appointment;
     return { id, startsAt, endsAt, status }; // the patient's page needs no more than this
+  }
+
+  /**
+   * Move an upcoming appointment to another day/time with the same doctor (dashboard drag and drop).
+   * It keeps its length, must fit in the doctor's working hours, and may not overlap another visit.
+   */
+  async move(tenantId: string, id: string, input: MoveInput) {
+    const current = await this.prisma.appointment.findFirst({
+      where: { id, tenantId },
+      include: { tenant: { select: { timezone: true } } },
+    });
+    if (!current) throw new NotFoundException('Appointment not found');
+    const now = new Date();
+    if (
+      !['BOOKED', 'CONFIRMED'].includes(current.status) ||
+      current.startsAt <= now
+    )
+      throw new ConflictException('Only upcoming appointments can be moved');
+
+    const timezone = current.tenant.timezone;
+    const startsAt = atLocalTime(input.date, input.time, timezone);
+    const endsAt = new Date(
+      startsAt.getTime() +
+        (current.endsAt.getTime() - current.startsAt.getTime()),
+    );
+    if (startsAt <= now)
+      throw new ConflictException('This time has already passed');
+    const blocks = await this.prisma.workingHours.findMany({
+      where: {
+        tenantId,
+        staffId: current.staffId,
+        weekday: weekdayOf(input.date, timezone),
+      },
+    });
+    if (
+      !insideHours({
+        date: input.date,
+        timezone,
+        blocks,
+        start: startsAt,
+        end: endsAt,
+      })
+    )
+      throw new ConflictException('This time is outside working hours');
+
+    let appointment;
+    try {
+      appointment = await this.prisma.appointment.update({
+        where: { id },
+        data: { startsAt, endsAt },
+        select: ROW,
+      });
+    } catch (error) {
+      // The database refuses an overlap with another visit of the same doctor (its own old time does not count).
+      if (isOverlapError(error))
+        throw new ConflictException('This time is no longer available');
+      throw error;
+    }
+
+    // The reminder follows the new time. Under 24h away it would go out at once, next to the "moved"
+    // email that already gives the new time, so then there is no separate reminder.
+    if (startsAt.getTime() - DAY_MS > Date.now())
+      await this.scheduleReminder(id, startsAt);
+    else await this.reminders.remove(id);
+    // Tell the patient right away (sent by ReminderProcessor, which skips patients without email).
+    await this.reminders.add('moved', { appointmentId: id }, RETRY);
+    this.changes.next({ tenantId, type: 'updated', appointment });
+    return appointment;
+  }
+
+  /** Email reminder 24h before. If the visit is sooner than that, it is sent right away. Replaces an older one. */
+  private async scheduleReminder(appointmentId: string, startsAt: Date) {
+    await this.reminders.remove(appointmentId);
+    await this.reminders.add(
+      'send',
+      { appointmentId },
+      {
+        ...RETRY,
+        jobId: appointmentId, // lets us remove it if the appointment is cancelled or moved
+        delay: Math.max(0, startsAt.getTime() - DAY_MS - Date.now()),
+      },
+    );
   }
 }
 

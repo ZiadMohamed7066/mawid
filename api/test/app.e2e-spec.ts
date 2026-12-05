@@ -208,6 +208,90 @@ describe('Mawid API (e2e)', () => {
     expect(isOverlapError(error)).toBe(true);
   });
 
+  it('moves an appointment only to a free time inside working hours', async () => {
+    const owner = await signupClinic('clinic-m');
+    const slug = `clinic-m-${run}`;
+    const { body: me } = await owner.get('/auth/me').expect(200);
+    const { body: service } = await owner
+      .post('/services')
+      .send(checkup)
+      .expect(201);
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      startTime: '09:00',
+      endTime: '17:00',
+    }));
+    await owner.put(`/staff/${me.id}/working-hours`).send(everyDay).expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 1 })
+      .toISODate()!;
+    const book = async (time: string, phone: string) =>
+      (
+        await request(server)
+          .post(`/public/${slug}/book`)
+          .send({
+            serviceId: service.id,
+            staffId: me.id,
+            startsAt: DateTime.fromISO(`${date}T${time}`, {
+              zone: 'Africa/Cairo',
+            })
+              .toUTC()
+              .toISO(),
+            patient: { name: 'Patient', phone },
+          })
+          .expect(201)
+      ).body as { id: string };
+    const first = await book('09:00', '+201000000011');
+    await book('09:30', '+201000000012');
+    const move = (time: string, day = date, agent = owner) =>
+      agent.patch(`/appointments/${first.id}`).send({ date: day, time });
+
+    // A free time inside the hours: it moves and keeps its 30 minutes.
+    const { body: moved } = await move('10:15').expect(200);
+    const tenFifteen = DateTime.fromISO(`${date}T10:15`, {
+      zone: 'Africa/Cairo',
+    });
+    expect(new Date(moved.startsAt).getTime()).toBe(tenFifteen.toMillis());
+    expect(new Date(moved.endsAt).getTime()).toBe(
+      tenFifteen.plus({ minutes: 30 }).toMillis(),
+    );
+
+    await move('09:45').expect(409); // overlaps the 09:30 visit
+    await move('16:45').expect(409); // would end at 17:15, after working hours
+    const twoDaysAgo = DateTime.fromISO(date).minus({ days: 2 }).toISODate()!;
+    await move('10:00', twoDaysAgo).expect(409); // in the past
+    await move('10:15', date, await signupClinic('clinic-n')).expect(404); // another clinic
+
+    // Staff members may reschedule too.
+    const nurseEmail = `nurse-m-${run}@test.local`;
+    await owner
+      .post('/staff')
+      .send({
+        name: 'Nurse',
+        email: nurseEmail,
+        password: 'password123',
+        role: 'STAFF',
+      })
+      .expect(201);
+    const nurse = request.agent(server);
+    await nurse
+      .post('/auth/login')
+      .send({ email: nurseEmail, password: 'password123' })
+      .expect(200);
+    await move('11:00', date, nurse).expect(200);
+
+    // The week view lists both visits.
+    const { body: week } = await owner
+      .get('/appointments')
+      .query({
+        date: DateTime.fromISO(date).minus({ days: 1 }).toISODate(),
+        days: 7,
+      })
+      .expect(200);
+    expect(week).toHaveLength(2);
+  });
+
   it('pushes live calendar updates to the same clinic only', async () => {
     await app.listen(0); // a real port: the stream needs a real HTTP connection
     const url = await app.getUrl();

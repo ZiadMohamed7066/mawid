@@ -55,7 +55,15 @@
     "loading": "Loading...",
     "live": "Live",
     "offline": "Reconnecting...",
-    "newBooking": "New booking"
+    "newBooking": "New booking",
+    "dayView": "Day",
+    "weekView": "Week",
+    "previous": "Previous",
+    "next": "Next",
+    "doctor": "Doctor",
+    "moveHint": "Drag an upcoming appointment to a new time. The patient gets an email.",
+    "moveFailed": "Can't move it there: that time is taken, outside working hours, or already past.",
+    "noHours": "No working hours set for this doctor yet."
   },
   "statuses": {
     "BOOKED": "Booked",

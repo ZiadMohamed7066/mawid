@@ -30,6 +30,13 @@ Patients get an email reminder before their visit.
 - [x] **Live calendar**: the dashboard updates the moment a patient books or a status changes, with no refresh (Server-Sent Events, "Live" badge, auto-reconnect)
   - each event carries the changed appointment, so only that row updates (no reload of the day)
   - a new booking is highlighted and announced with a toast (also for other days), read out by screen readers
+  - if the API restarts, the dashboard reconnects by itself (the browser gives up after an error response, so the page retries every 5 s)
+- [x] **Week view + drag-and-drop reschedule** (dashboard; on phones the grid scrolls sideways)
+  - one doctor's week (Saturday first) as a time grid; working hours are white, the rest grey
+  - drag an upcoming visit to another time or day (snaps to 15 minutes); owners, admins and staff can all do it
+  - the server checks it: inside the doctor's working hours, not in the past, no overlap (the same database constraint as booking)
+  - the patient gets a bilingual "your appointment was moved" email, the 24h reminder moves with it, and other open dashboards update live
+  - works right-to-left in Arabic and across Egypt's summer-time change (the browser sends "date + HH:mm" on the clinic's clock; the API converts it)
 - [ ] Paymob subscriptions (Free / Pro)
 - [ ] Analytics (bookings, no-show rate, revenue)
 - [ ] Hardening: Swagger docs, rate limiting, logs, health check, browser tests
@@ -150,6 +157,7 @@ npm run test:e2e    # whole API against the real database (docker compose must b
 5. **Background jobs** — reminders are delayed BullMQ jobs with the appointment id as job id, so cancelling an appointment removes its reminder; failed sends retry with backoff.
 6. **i18n without a library** — the Next.js-documented `[lang]` + dictionaries pattern; TypeScript fails the build if `ar.json` misses a key.
 7. **Live calendar with SSE, not WebSockets** — updates only flow server → browser, so Server-Sent Events are enough: built into NestJS (`@Sse`) and browsers (`EventSource`), no extra library, they pass through the same `/api` proxy so the login cookie just works, and the browser reconnects on its own. Events are filtered by clinic on the server, and a 20-second keep-alive stops proxies closing quiet connections. Each event carries the changed row (`{ type: "booked" | "updated", appointment }`) in the same shape as the list endpoint; the dashboard replaces that row by id, so a repeated event is harmless, and decides "which day" in the clinic's timezone. WebSockets would be the choice for two-way features such as chat.
+8. **Drag and drop without a library** — plain pointer events with `setPointerCapture`; the drop column is found from the columns' real screen positions, so the same code works left-to-right and right-to-left. The API takes the new time as the clinic's wall clock (`{ date, time }`) rather than a UTC instant, so the browser never does timezone math, and `PATCH /appointments/:id` reuses the overlap constraint, so a drag can never double-book.
 
 ## Known shortcuts (Phase 2 candidates)
 

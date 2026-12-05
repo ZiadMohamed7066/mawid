@@ -55,3 +55,23 @@ export function dayRange(date: string, timezone: string) {
 export function localDate(instant: Date, timezone: string) {
   return DateTime.fromJSDate(instant, { zone: timezone }).toISODate()!;
 }
+
+/** The instant of a wall-clock time ("2026-12-07", "10:15") in the clinic's timezone. */
+export function atLocalTime(date: string, time: string, timezone: string) {
+  return DateTime.fromISO(`${date}T${time}`, { zone: timezone }).toJSDate();
+}
+
+/** True if start..end lies fully inside one of the working-hours blocks of that day. */
+export function insideHours(opts: {
+  date: string;
+  timezone: string;
+  blocks: Block[];
+  start: Date;
+  end: Date;
+}) {
+  return opts.blocks.some(
+    (b) =>
+      atLocalTime(opts.date, b.startTime, opts.timezone) <= opts.start &&
+      opts.end <= atLocalTime(opts.date, b.endTime, opts.timezone),
+  );
+}

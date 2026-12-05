@@ -12,7 +12,10 @@ import { filter, map, merge, interval, type Observable } from 'rxjs';
 import { CurrentUser, type AuthUser } from '../auth/decorators.js';
 import {
   dayQuerySchema,
+  moveSchema,
   statusSchema,
+  type DayQuery,
+  type MoveInput,
   type StatusInput,
 } from './appointments.schemas.js';
 import { AppointmentsService } from './appointments.service.js';
@@ -24,9 +27,9 @@ export class AppointmentsController {
   @Get()
   list(
     @CurrentUser() user: AuthUser,
-    @Query({ schema: dayQuerySchema }) query: { date: string },
+    @Query({ schema: dayQuerySchema }) query: DayQuery,
   ) {
-    return this.appointments.listForDay(user.tenantId, query.date);
+    return this.appointments.list(user.tenantId, query);
   }
 
   /**
@@ -52,5 +55,15 @@ export class AppointmentsController {
     @Body({ schema: statusSchema }) body: StatusInput,
   ) {
     return this.appointments.setStatus(user.tenantId, id, body.status);
+  }
+
+  /** Reschedule (drag and drop in the week view). Any logged-in member of the clinic may do it. */
+  @Patch(':id')
+  move(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body({ schema: moveSchema }) body: MoveInput,
+  ) {
+    return this.appointments.move(user.tenantId, id, body);
   }
 }

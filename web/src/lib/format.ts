@@ -40,3 +40,47 @@ export const formatPrice = (amount: number, timezone: string, lang: string) =>
     currency: CURRENCY[timezone] ?? "EGP",
     maximumFractionDigits: 0,
   }).format(amount);
+
+// Calendar math on "2026-12-07" strings. A date string has no time or timezone, so UTC arithmetic is exact here.
+const utcDay = (date: string) => new Date(`${date}T00:00:00Z`);
+
+/** "2026-12-07" plus n days (n may be negative). */
+export const addDays = (date: string, n: number) => {
+  const day = utcDay(date);
+  day.setUTCDate(day.getUTCDate() + n);
+  return day.toISOString().slice(0, 10);
+};
+
+/** 0 = Sunday ... 6 = Saturday (the same numbers as working hours). */
+export const weekdayOfDate = (date: string) => utcDay(date).getUTCDay();
+
+/** The Saturday that starts the week of a date (the work week in Egypt and the Gulf starts Saturday or Sunday). */
+export const weekStart = (date: string) => addDays(date, -((weekdayOfDate(date) + 1) % 7));
+
+/** "Sat 5" / "السبت ٥" for a date string. */
+export const formatDay = (date: string, lang: string) =>
+  new Intl.DateTimeFormat(intlLocale(lang), { timeZone: "UTC", weekday: "short", day: "numeric" }).format(
+    utcDay(date),
+  );
+
+/** Minutes since midnight of a UTC time, on the clinic's clock (10:15 there -> 615). */
+export const minutesIn = (iso: string, timezone: string) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  return part("hour") * 60 + part("minute");
+};
+
+/** 615 -> "10:15" (the format the API takes). */
+export const hhmm = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** "10:00" / "١٠:٠٠" for a whole hour, for the week grid's time labels. */
+export const formatHour = (hour: number, lang: string) => {
+  const two = new Intl.NumberFormat(intlLocale(lang), { minimumIntegerDigits: 2 });
+  return `${two.format(hour)}:${two.format(0)}`;
+};
