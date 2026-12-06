@@ -37,7 +37,7 @@ export function StaffTab({ me, t }: { me: Me; lang: string; t: Dict }) {
 
   return (
     <div className="space-y-4">
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       {staff === null && <p>{d.loading}</p>}
 
       {staff?.map((member) => (
@@ -54,9 +54,9 @@ export function StaffTab({ me, t }: { me: Me; lang: string; t: Dict }) {
 
       {canManage && (
         <form onSubmit={add} className="card grid gap-3 sm:grid-cols-2">
-          <Field label={t.auth.name} name="name" minLength={2} />
-          <Field label={t.auth.email} name="email" type="email" dir="ltr" />
-          <Field label={t.auth.password} name="password" type="password" minLength={8} />
+          <Field label={t.auth.name} name="name" autoComplete="off" minLength={2} />
+          <Field label={t.auth.email} name="email" type="email" autoComplete="off" dir="ltr" />
+          <Field label={t.auth.password} name="password" type="password" autoComplete="new-password" minLength={8} />
           <label className="block">
             <span className="label">{d.role}</span>
             <select name="role" className="input">
@@ -97,8 +97,10 @@ function HoursEditor({ member, t }: { member: StaffMember; t: Dict }) {
   }
 
   return (
-    <div className="space-y-2">
-      <p className="text-sm font-semibold text-slate-700">{t.dashboard.workingHours}</p>
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-semibold text-slate-700">
+        {t.dashboard.workingHours} · {member.name}
+      </legend>
       {days.map((day, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
           <label className="flex w-32 items-center gap-2">
@@ -107,12 +109,24 @@ function HoursEditor({ member, t }: { member: StaffMember; t: Dict }) {
           </label>
           {day.on ? (
             <>
-              <input type="time" className="input w-32" value={day.startTime} onChange={(e) => update(i, { startTime: e.target.value })} />
+              <input
+                type="time"
+                className="input w-32"
+                aria-label={`${t.weekdays[i]} ${t.dashboard.from}`}
+                value={day.startTime}
+                onChange={(e) => update(i, { startTime: e.target.value })}
+              />
               <span>–</span>
-              <input type="time" className="input w-32" value={day.endTime} onChange={(e) => update(i, { endTime: e.target.value })} />
+              <input
+                type="time"
+                className="input w-32"
+                aria-label={`${t.weekdays[i]} ${t.dashboard.to}`}
+                value={day.endTime}
+                onChange={(e) => update(i, { endTime: e.target.value })}
+              />
             </>
           ) : (
-            <span className="text-sm text-slate-400">{t.dashboard.dayOff}</span>
+            <span className="text-sm text-slate-600">{t.dashboard.dayOff}</span>
           )}
         </div>
       ))}
@@ -120,8 +134,10 @@ function HoursEditor({ member, t }: { member: StaffMember; t: Dict }) {
         <button onClick={save} className="btn">
           {t.dashboard.save}
         </button>
-        {message && <span className="text-sm text-slate-600">{message}</span>}
+        <span className="text-sm text-slate-600" role="status">
+          {message}
+        </span>
       </div>
-    </div>
+    </fieldset>
   );
 }

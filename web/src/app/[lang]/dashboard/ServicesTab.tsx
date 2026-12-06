@@ -56,7 +56,7 @@ export function ServicesTab({ me, lang, t }: { me: Me; lang: string; t: Dict }) 
 
   return (
     <div className="space-y-4">
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
 
       <div className="card space-y-2">
         {services === null && <p>{d.loading}</p>}

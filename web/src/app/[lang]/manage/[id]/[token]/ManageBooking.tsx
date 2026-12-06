@@ -159,11 +159,19 @@ export function ManageBooking({ id, token, lang, t }: { id: string; token: strin
             />
           </label>
           <div>
-            <span className="label">{m.pickTime}</span>
+            <span id="times-label" className="label">
+              {m.pickTime}
+            </span>
             {slots?.length === 0 && <p className="text-slate-500">{t.booking.noSlots}</p>}
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            <div role="group" aria-labelledby="times-label" className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {slots?.map((s) => (
-                <button key={s} type="button" onClick={() => setSlot(s)} className={s === slot ? "btn" : "btn-light"}>
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSlot(s)}
+                  aria-pressed={s === slot}
+                  className={s === slot ? "btn" : "btn-light"}
+                >
                   {formatTime(s, tz, lang)}
                 </button>
               ))}
@@ -182,7 +190,7 @@ export function ManageBooking({ id, token, lang, t }: { id: string; token: strin
         </div>
       )}
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
     </div>
   );
 }

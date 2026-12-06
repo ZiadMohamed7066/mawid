@@ -44,6 +44,14 @@ Patients get an email reminder before their visit.
   - only upcoming booked/confirmed visits can be changed, and only to a free slot (same rules as booking); cancelling asks first
   - the clinic's dashboard shows "Patient cancelled" / "Patient changed the time" live
 - [x] **Errors in the page's language**: the API's messages are English (for developers); the web app shows a translated message chosen by HTTP status, with specific wording where it helps (wrong login, email already used, invalid phone)
+- [x] **Accessibility (WCAG 2.2 AA work)**, checked with the keyboard only and with the accessibility tree in both languages
+  - a visible focus ring on everything; errors are announced (`role="alert"`) and a refused phone number marks its field (`aria-invalid` + `aria-describedby`)
+  - selected states are spoken, not only coloured (time buttons `aria-pressed`, dashboard tabs as real WAI-ARIA tabs with arrow keys / Home / End, following the reading direction)
+  - every control has a name (status per row, working-hours "Sunday from/to" grouped per person), forms have `autocomplete`, faint grey text darkened to 4.5:1 contrast
+  - a title per page in its language (the booking page includes the clinic's name); the language switch is tagged `lang="ar"` / `lang="en"`
+  - week view: click (or Enter/Space) a visit to open its details in a modal `<dialog>` with a date and time field to move it — no dragging needed (2.5.7); 15-minute visits are 24px tall (2.5.8); after a move, focus goes back to the visit
+  - visits in the grid say their day and time (the column isn't announced); the key instructions are a description, not repeated inside every name
+  - toasts stay until closed (no time limit, 2.2.1), with a labelled close button outside the live region
 - [ ] Paymob subscriptions (Free / Pro)
 - [ ] Analytics (bookings, no-show rate, revenue)
 - [ ] Hardening: Swagger docs, rate limiting, logs, health check, browser tests

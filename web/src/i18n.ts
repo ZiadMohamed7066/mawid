@@ -11,3 +11,6 @@ export type Locale = keyof typeof dictionaries;
 export const hasLocale = (locale: string): locale is Locale => locale in dictionaries;
 
 export const getDictionary = (locale: Locale) => dictionaries[locale];
+
+/** For page titles (generateMetadata runs before the page checks the language): unknown -> Arabic. */
+export const dictionaryFor = (lang: string) => dictionaries[hasLocale(lang) ? lang : "ar"];

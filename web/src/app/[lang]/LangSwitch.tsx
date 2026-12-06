@@ -8,7 +8,7 @@ export function LangSwitch({ lang }: { lang: string }) {
   const other = lang === "ar" ? "en" : "ar";
   const href = usePathname().replace(/^\/(ar|en)/, `/${other}`);
   return (
-    <Link href={href} className="btn-light text-sm">
+    <Link href={href} lang={other} hrefLang={other} className="btn-light text-sm">
       {other === "ar" ? "العربية" : "English"}
     </Link>
   );

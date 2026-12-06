@@ -45,6 +45,7 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
   const [clinicVersion, setClinicVersion] = useState(0); // bump to fetch the clinic again
   const [choiceGone, setChoiceGone] = useState(false); // the saved service/doctor was removed by the clinic
   const [error, setError] = useState("");
+  const [badDetails, setBadDetails] = useState(false); // the API refused the name/phone (400): mark those fields
   const [bookedAt, setBookedAt] = useState("");
   const b = t.booking;
   // The chosen time is no longer in the free list: someone else booked it first.
@@ -114,6 +115,7 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
         },
       });
       setError("");
+      setBadDetails(false);
       setSlot("");
       setBookedAt(appointment.startsAt);
     } catch (err) {
@@ -124,6 +126,7 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
         setClinicVersion((n) => n + 1); // the service or doctor was just removed: reload the clinic, choiceGone shows
       } else {
         setError(errorText(err, t, { 400: b.invalid }));
+        setBadDetails(status === 400);
         setReload((n) => n + 1);
       }
     }
@@ -135,7 +138,7 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
     setSlot("");
   };
 
-  if (missing) return <p className="error">{b.notFound}</p>;
+  if (missing) return <p className="error" role="alert">{b.notFound}</p>;
   if (!clinic) return <p>{t.dashboard.loading}</p>;
 
   // Nothing to book: no services, or no doctor with working hours.
@@ -217,14 +220,17 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
         </label>
 
         <div>
-          <span className="label">{b.chooseTime}</span>
+          <span id="times-label" className="label">
+            {b.chooseTime}
+          </span>
           {slotTaken && (
             <p className="notice mb-2" role="status">
               {b.slotTaken}
             </p>
           )}
           {slots?.length === 0 && <p className="text-slate-500">{b.noSlots}</p>}
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {/* A named group, so each time button is read as part of "Pick a time" */}
+          <div role="group" aria-labelledby="times-label" className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {slots?.map((s) => (
               <button
                 key={s}
@@ -233,6 +239,7 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
                   setSlot(s);
                   setChoiceGone(false); // the patient has chosen again
                 }}
+                aria-pressed={s === slot} // "selected" is said out loud, not only shown in colour
                 className={s === slot ? "btn" : "btn-light"}
               >
                 {formatTime(s, clinic.timezone, lang)}
@@ -244,19 +251,33 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
 
       {slot && !slotTaken && (
         <form onSubmit={book} className="card space-y-4">
-          <Field label={b.yourName} name="name" minLength={2} value={name} onChange={(e) => setName(e.target.value)} />
+          {/* After a refused submit, screen readers hear "invalid" on these fields, plus the message below. */}
+          <Field
+            label={b.yourName}
+            name="name"
+            autoComplete="name"
+            minLength={2}
+            value={name}
+            aria-invalid={badDetails}
+            aria-describedby={badDetails ? "booking-error" : undefined}
+            onChange={(e) => setName(e.target.value)}
+          />
           <Field
             label={b.phone}
             name="phone"
             type="tel"
+            autoComplete="tel"
             dir="ltr"
             value={phone}
+            aria-invalid={badDetails}
+            aria-describedby={badDetails ? "booking-error" : undefined}
             onChange={(e) => setPhone(e.target.value)}
           />
           <Field
             label={b.emailOptional}
             name="email"
             type="email"
+            autoComplete="email"
             dir="ltr"
             required={false}
             value={email}
@@ -266,7 +287,11 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
         </form>
       )}
 
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p id="booking-error" className="error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

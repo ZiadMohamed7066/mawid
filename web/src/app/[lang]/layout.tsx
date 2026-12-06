@@ -2,14 +2,19 @@ import "@fontsource-variable/cairo"; // font files ship inside node_modules, so 
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getDictionary, hasLocale } from "@/i18n";
+import { dictionaryFor, getDictionary, hasLocale } from "@/i18n";
 import "../globals.css";
 import { LangSwitch } from "./LangSwitch";
 
-export const metadata: Metadata = {
-  title: "Mawid | موعد",
-  description: "Online appointment booking for clinics",
-};
+// Every page has its own title in its language, so screen-reader users (who hear the title first) and
+// people with many tabs open know where they are: "Log in · Mawid", "تسجيل الدخول · موعد".
+export async function generateMetadata({ params }: LayoutProps<"/[lang]">): Promise<Metadata> {
+  const t = dictionaryFor((await params).lang);
+  return {
+    title: { template: `%s · ${t.appName}`, default: `${t.appName} · ${t.home.title}` },
+    description: t.home.subtitle,
+  };
+}
 
 // The two languages: /ar/... and /en/...
 export function generateStaticParams() {

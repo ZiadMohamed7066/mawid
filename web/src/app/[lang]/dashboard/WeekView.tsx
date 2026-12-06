@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import type { Dict } from "@/i18n";
 import { api, ApiError, errorText, type Appointment, type StaffMember } from "@/lib/api";
 import {
   addDays,
   dateIn,
+  formatDateTime,
   formatDay,
   formatHour,
   formatTime,
@@ -15,7 +16,7 @@ import {
   weekdayOfDate,
 } from "@/lib/format";
 
-const HOUR_PX = 64; // height of one hour in the grid (a 15-minute visit gets 16px)
+const HOUR_PX = 96; // height of one hour in the grid: a 15-minute visit is 24px, the minimum touch target (WCAG 2.5.8)
 const SNAP = 15; // a drop lands on a quarter hour
 
 type Drag = {
@@ -50,6 +51,16 @@ export function WeekView(props: {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [error, setError] = useState("");
   const columns = useRef<(HTMLDivElement | null)[]>([]);
+  const [open, setOpen] = useState<Appointment | null>(null); // the visit whose panel is open (click alternative to dragging)
+  const dragged = useRef(false); // the click that ends a drag must not also open the panel
+  // After a move the visit may be drawn in another day's column (a new element), so keyboard focus would fall
+  // back to the page. This puts it back on the moved visit once the grid shows its new place.
+  const refocus = useRef(""); // id of the visit that just moved
+  useEffect(() => {
+    if (!refocus.current) return;
+    document.querySelector<HTMLElement>(`[data-visit="${refocus.current}"]`)?.focus();
+    refocus.current = "";
+  }, [items]); // runs once the moved visit is in the list (and so on screen) at its new place
 
   useEffect(() => {
     api<StaffMember[]>("/staff")
@@ -89,6 +100,7 @@ export function WeekView(props: {
   };
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>, a: Appointment, day: number) {
+    dragged.current = false;
     if (!canMove(a) || drag?.saving) return;
     event.currentTarget.setPointerCapture(event.pointerId); // keep getting moves even outside the block
     const begin = startMin(a);
@@ -124,8 +136,13 @@ export function WeekView(props: {
   // Keyboard instead of a mouse: Tab to a visit, arrows move it (up/down 15 minutes, left/right a day,
   // following the reading direction), Enter saves, Escape cancels. The same preview and save as dragging.
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>, a: Appointment, day: number) {
-    if (!canMove(a) || drag?.saving) return;
     const current = drag?.appointment.id === a.id ? drag : null;
+    // Enter or Space with no keyboard move going on = a click: open the visit's panel.
+    if ((event.key === "Enter" || event.key === " ") && !current?.moved) {
+      event.preventDefault();
+      return setOpen(a);
+    }
+    if (!canMove(a) || drag?.saving) return;
     if (event.key === "Escape") return setDrag(null);
     if (event.key === "Enter") {
       event.preventDefault();
@@ -165,6 +182,7 @@ export function WeekView(props: {
         method: "PATCH",
         body: { date: days[drag.day], time: hhmm(drag.start) },
       });
+      refocus.current = moved.id;
       onMoved(moved);
       setError(""); // cleared only now: removing it mid-drag would shift the grid under the pointer
     } catch (err) {
@@ -189,8 +207,29 @@ export function WeekView(props: {
           </select>
         </label>
         <p className="pb-2 text-sm text-slate-500">{hours.length ? d.moveHint : d.noHours}</p>
+        <span id="keys-move" className="sr-only">
+          {d.moveKeys}
+        </span>
+        <span id="keys-details" className="sr-only">
+          {d.detailsKey}
+        </span>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {open && (
+        <VisitPanel
+          appointment={open}
+          movable={canMove(open)}
+          timezone={timezone}
+          lang={lang}
+          t={t}
+          onClose={() => setOpen(null)}
+          onMoved={(moved) => {
+            refocus.current = moved.id;
+            onMoved(moved);
+            setOpen(null);
+          }}
+        />
+      )}
 
       {/* On narrow screens the grid scrolls sideways instead of squeezing seven days. */}
       <div className="overflow-x-auto">
@@ -208,7 +247,7 @@ export function WeekView(props: {
           {/* Hour labels */}
           <div className="relative" style={{ height: (lastHour - firstHour) * HOUR_PX }}>
             {Array.from({ length: lastHour - firstHour }, (_, i) => (
-              <span key={i} className="absolute -translate-y-2 text-xs text-slate-400" style={{ top: i * HOUR_PX }}>
+              <span key={i} className="absolute -translate-y-2 text-xs text-slate-600" style={{ top: i * HOUR_PX }}>
                 {formatHour(firstHour + i, lang)}
               </span>
             ))}
@@ -245,21 +284,30 @@ export function WeekView(props: {
                   return (
                     <div
                       key={a.id}
+                      data-visit={a.id}
                       onPointerDown={(e) => onPointerDown(e, a, i)}
                       onPointerMove={onPointerMove}
-                      onPointerUp={drop}
+                      onPointerUp={() => {
+                        if (drag?.moved) dragged.current = true;
+                        void drop();
+                      }}
+                      onClick={() => (dragged.current ? (dragged.current = false) : setOpen(a))}
                       onPointerCancel={() => setDrag(null)}
                       onKeyDown={(e) => onKeyDown(e, a, i)}
                       // Tabbing away cancels this visit's keyboard move. Only this visit's: pressing the mouse on
                       // another visit also blurs this one, and must not cancel the drag that just started there.
                       onBlur={() => setDrag((cur) => (cur?.appointment.id === a.id && !cur.saving ? null : cur))}
-                      tabIndex={canMove(a) ? 0 : -1}
-                      role={canMove(a) ? "button" : undefined}
-                      aria-label={`${formatTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}${canMove(a) ? ` · ${d.moveKeys}` : ""}`}
+                      // Every visit can be reached and opened from the keyboard (details); only upcoming ones move.
+                      tabIndex={0}
+                      role="button"
+                      // The day is in the name (a screen reader doesn't announce the column); the keys are a
+                      // description, read after a pause, so they aren't repeated inside every visit's name.
+                      aria-label={`${formatDateTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}`}
+                      aria-describedby={canMove(a) ? "keys-move" : "keys-details"}
                       title={`${formatTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}`}
                       className={`absolute inset-x-1 overflow-hidden rounded-md px-1.5 text-xs leading-4 select-none ${
                         canMove(a)
-                          ? "cursor-grab touch-none bg-teal-600 text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-900"
+                          ? "cursor-grab touch-none bg-teal-700 text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-900"
                           : "bg-slate-300 text-slate-700"
                       } ${dragging ? "opacity-30" : ""}`}
                       // 2px less than the real length leaves a gap between back-to-back visits
@@ -290,5 +338,118 @@ export function WeekView(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A visit's details, opened by clicking it (or Enter/Space). For upcoming visits it can also move them with a
+ * date and a time field: the same move as dragging, for anyone who can't drag (WCAG 2.5.7).
+ * The browser's own modal <dialog>: focus stays inside, Escape closes it, focus returns to the visit after.
+ */
+function VisitPanel(props: {
+  appointment: Appointment;
+  movable: boolean;
+  timezone: string;
+  lang: string;
+  t: Dict;
+  onClose: () => void;
+  onMoved: (appointment: Appointment) => void;
+}) {
+  const { appointment: a, movable, timezone, lang, t, onClose, onMoved } = props;
+  const d = t.dashboard;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [date, setDate] = useState(dateIn(a.startsAt, timezone));
+  const [time, setTime] = useState(hhmm(minutesIn(a.startsAt, timezone)));
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      onMoved(await api<Appointment>(`/appointments/${a.id}`, { method: "PATCH", body: { date, time } }));
+    } catch (err) {
+      setError(errorText(err, t, { 409: d.moveFailed }));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      aria-labelledby="visit-title"
+      className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-xl p-5 shadow-xl backdrop:bg-slate-900/50"
+    >
+      <h2 id="visit-title" className="text-lg font-bold">
+        <bdi>{a.patient.name}</bdi>
+      </h2>
+      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt className="text-slate-600">{d.time}</dt>
+        <dd>{formatDateTime(a.startsAt, timezone, lang)}</dd>
+        <dt className="text-slate-600">{d.service}</dt>
+        <dd>{lang === "ar" ? a.service.nameAr : a.service.nameEn}</dd>
+        <dt className="text-slate-600">{t.booking.phone}</dt>
+        <dd>
+          <bdi dir="ltr">{a.patient.phone}</bdi>
+        </dd>
+        <dt className="text-slate-600">{d.status}</dt>
+        <dd>{t.statuses[a.status]}</dd>
+      </dl>
+
+      {movable ? (
+        <form onSubmit={save} className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+          <p className="font-semibold">{d.moveTo}</p>
+          <div className="flex flex-wrap gap-3">
+            <label className="block flex-1">
+              <span className="label">{d.date}</span>
+              <input
+                type="date"
+                className="input"
+                required
+                min={todayIn(timezone)}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="label">{d.time}</span>
+              <input
+                type="time"
+                className="input"
+                required
+                step={SNAP * 60}
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+              />
+            </label>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button className="btn" disabled={busy}>
+              {d.save}
+            </button>
+            <button type="button" className="btn-light" onClick={() => dialog.current?.close()}>
+              {d.close}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="mt-4 space-y-3">
+          <p className="text-sm text-slate-600">{d.cantMove}</p>
+          <button type="button" className="btn-light" onClick={() => dialog.current?.close()}>
+            {d.close}
+          </button>
+        </div>
+      )}
+    </dialog>
   );
 }

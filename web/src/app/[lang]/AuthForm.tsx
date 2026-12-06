@@ -47,12 +47,14 @@ export function AuthForm({ mode, lang, t }: { mode: "login" | "signup"; lang: st
           <Field
             label={a.clinicName}
             name="clinicName"
+            autoComplete="organization"
             minLength={2}
             onChange={(e) => setSuggestedSlug(e.target.value.trim() ? slugFrom(e.target.value) : "")}
           />
           <Field
             label={a.slug}
             name="slug"
+            autoComplete="off"
             hint={a.slugHint}
             dir="ltr"
             pattern="[a-z0-9\-]{3,40}"
@@ -69,14 +71,20 @@ export function AuthForm({ mode, lang, t }: { mode: "login" | "signup"; lang: st
               ))}
             </select>
           </label>
-          <Field label={a.name} name="name" minLength={2} />
+          <Field label={a.name} name="name" autoComplete="name" minLength={2} />
         </>
       )}
 
-      <Field label={a.email} name="email" type="email" dir="ltr" />
-      <Field label={a.password} name="password" type="password" minLength={signup ? 8 : undefined} />
+      <Field label={a.email} name="email" type="email" autoComplete="email" dir="ltr" />
+      <Field
+        label={a.password}
+        name="password"
+        type="password"
+        autoComplete={signup ? "new-password" : "current-password"}
+        minLength={signup ? 8 : undefined}
+      />
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <button className="btn w-full" disabled={busy}>
         {signup ? a.submitSignup : a.submitLogin}
       </button>

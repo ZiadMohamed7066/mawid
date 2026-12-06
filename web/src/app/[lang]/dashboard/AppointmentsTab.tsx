@@ -117,13 +117,6 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
     };
   }, [timezone, lang, router]);
 
-  // The highlight and toast disappear after a few seconds.
-  useEffect(() => {
-    if (!latest) return;
-    const timer = setTimeout(() => setLatest(null), 5000);
-    return () => clearTimeout(timer);
-  }, [latest]);
-
   async function changeStatus(id: string, status: Status) {
     try {
       await api(`/appointments/${id}/status`, { method: "PATCH", body: { status } });
@@ -187,13 +180,13 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
             </label>
           )}
         </div>
-        <span className={`flex items-center gap-2 text-sm ${live ? "text-teal-700" : "text-slate-400"}`}>
+        <span className={`flex items-center gap-2 text-sm ${live ? "text-teal-700" : "text-slate-600"}`}>
           <span className={`h-2 w-2 rounded-full ${live ? "bg-teal-600" : "bg-slate-300"}`} />
           {live ? d.live : d.offline}
         </span>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       {!ready && <p>{d.loading}</p>}
       {ready && view === "week" && items && (
         <WeekView
@@ -239,6 +232,7 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
                   <td>
                     <select
                       className="input py-1"
+                      aria-label={`${d.status}: ${a.patient.name}${lang === "ar" ? "، " : ", "}${formatTime(a.startsAt, timezone, lang)}`}
                       value={a.status}
                       onChange={(e) => changeStatus(a.id, e.target.value as Status)}
                     >
@@ -256,15 +250,31 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
         </div>
       )}
 
-      {/* Toast for a new booking. The live region is always there so screen readers announce what appears in it.
-          end-4 is a logical position: bottom-right in English, bottom-left in Arabic. */}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 sm:start-auto sm:end-4">
-        {latest && (
-          <div className="rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">
-            <strong>{d[TOAST[latest.kind]]}:</strong> <bdi>{latest.appointment.patient.name}</bdi> ·{" "}
-            {formatDateTime(latest.appointment.startsAt, timezone, lang)}
-          </div>
-        )}
+      {/* Toast for what a patient just did. It stays until you close it or a newer one replaces it, so nobody has
+          to read it within a time limit (WCAG 2.2.1). Only the message is in the live region, so screen readers
+          announce it once, without the close button. end-4 = bottom-right in English, bottom-left in Arabic. */}
+      <div className="fixed inset-x-4 bottom-4 sm:start-auto sm:end-4 sm:w-96">
+        <div
+          className={latest ? "flex items-start gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg" : ""}
+        >
+          <p aria-live="polite" className="flex-1">
+            {latest && (
+              <>
+                <strong>{d[TOAST[latest.kind]]}:</strong> <bdi>{latest.appointment.patient.name}</bdi> ·{" "}
+                {formatDateTime(latest.appointment.startsAt, timezone, lang)}
+              </>
+            )}
+          </p>
+          {latest && (
+            <button
+              onClick={() => setLatest(null)}
+              aria-label={d.close}
+              className="-my-1 rounded px-2 text-lg leading-none hover:bg-slate-700"
+            >
+              ×
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
