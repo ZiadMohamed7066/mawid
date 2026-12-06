@@ -3,9 +3,11 @@ import type { Job } from 'bullmq';
 import { DateTime } from 'luxon';
 import nodemailer from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { manageLink } from './manage-token.js';
 
 // Background worker: BullMQ calls process() when an email job is due (see AppointmentsService).
-// Job "send" = the reminder 24h before, job "moved" = the appointment got a new time.
+// Jobs: "booked" = confirmation right after booking, "send" = the reminder 24h before,
+// "moved" = the appointment got a new time. Every email has the patient's link to cancel or change it.
 @Processor('reminders')
 export class ReminderProcessor extends WorkerHost {
   // In development this goes to Mailpit: open http://localhost:8025 to read the emails.
@@ -34,25 +36,40 @@ export class ReminderProcessor extends WorkerHost {
     const when = DateTime.fromJSDate(appointment.startsAt, {
       zone: appointment.tenant.timezone,
     });
-    const moved = job.name === 'moved';
+    const { patient, service, tenant } = appointment;
+    // One line per language for each kind of email, then the time and the link to cancel or change it.
+    const text = {
+      booked: {
+        subject: 'تم تأكيد حجزك - Your appointment is booked',
+        ar: `تم حجز موعد ${service.nameAr} في ${tenant.name}`,
+        en: `Your ${service.nameEn} at ${tenant.name} is booked for`,
+      },
+      moved: {
+        subject: 'تم تغيير موعدك - Your appointment was moved',
+        ar: `تم نقل موعد ${service.nameAr} في ${tenant.name} إلى`,
+        en: `Your ${service.nameEn} at ${tenant.name} was moved to`,
+      },
+      send: {
+        subject: 'تذكير بموعدك - Appointment reminder',
+        ar: `نذكرك بموعد ${service.nameAr} في ${tenant.name}`,
+        en: `This is a reminder of your ${service.nameEn} at ${tenant.name}`,
+      },
+    }[job.name as 'booked' | 'moved' | 'send'];
+
     await this.mailer.sendMail({
-      from: `"${appointment.tenant.name}" <no-reply@mawid.local>`,
-      to: appointment.patient.email,
-      subject: moved
-        ? `تم تغيير موعدك - Your appointment was moved`
-        : `تذكير بموعدك - Appointment reminder`,
+      from: `"${tenant.name}" <no-reply@mawid.local>`,
+      to: appointment.patient.email, // checked above: not null
+      subject: text.subject,
       text: [
-        `مرحبا ${appointment.patient.name}،`,
-        moved
-          ? `تم نقل موعد ${appointment.service.nameAr} في ${appointment.tenant.name} إلى`
-          : `نذكرك بموعد ${appointment.service.nameAr} في ${appointment.tenant.name}`,
-        `${when.setLocale('ar').toFormat('cccc d LLLL، HH:mm')}`,
+        `مرحبا ${patient.name}،`,
+        text.ar,
+        when.setLocale('ar').toFormat('cccc d LLLL، HH:mm'),
+        `لإلغاء الموعد أو تغييره: ${manageLink(appointment.id, 'ar')}`,
         '',
-        `Hello ${appointment.patient.name},`,
-        moved
-          ? `Your ${appointment.service.nameEn} at ${appointment.tenant.name} was moved to`
-          : `This is a reminder of your ${appointment.service.nameEn} at ${appointment.tenant.name}`,
-        `${when.setLocale('en').toFormat('cccc d LLLL, HH:mm')}`,
+        `Hello ${patient.name},`,
+        text.en,
+        when.setLocale('en').toFormat('cccc d LLLL, HH:mm'),
+        `To cancel or change it: ${manageLink(appointment.id, 'en')}`,
       ].join('\n'),
     });
   }

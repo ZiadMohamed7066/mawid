@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Dict } from "@/i18n";
 import { api, ApiError, errorText, type Appointment, type StaffMember } from "@/lib/api";
 import {
@@ -59,8 +59,8 @@ export function WeekView(props: {
         const works = list.filter((s) => s.workingHours.length);
         setStaffId((works.find((s) => s.id === meId) ?? works[0] ?? list[0])?.id ?? "");
       })
-      .catch((err) => setError(errorText(err)));
-  }, [meId]);
+      .catch((err) => setError(errorText(err, t)));
+  }, [meId, t]);
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const member = staff?.find((s) => s.id === staffId);
@@ -121,7 +121,39 @@ export function WeekView(props: {
     setDrag({ ...drag, day, start: Math.min(Math.max(wanted, firstHour * 60), latest), moved });
   }
 
-  async function onPointerUp() {
+  // Keyboard instead of a mouse: Tab to a visit, arrows move it (up/down 15 minutes, left/right a day,
+  // following the reading direction), Enter saves, Escape cancels. The same preview and save as dragging.
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>, a: Appointment, day: number) {
+    if (!canMove(a) || drag?.saving) return;
+    const current = drag?.appointment.id === a.id ? drag : null;
+    if (event.key === "Escape") return setDrag(null);
+    if (event.key === "Enter") {
+      event.preventDefault();
+      return void drop();
+    }
+    const later = lang === "ar" ? "ArrowLeft" : "ArrowRight"; // the next day is on the left in Arabic
+    const earlier = lang === "ar" ? "ArrowRight" : "ArrowLeft";
+    const [dDay, dMin] =
+      { ArrowUp: [0, -SNAP], ArrowDown: [0, SNAP], [later]: [1, 0], [earlier]: [-1, 0] }[event.key] ?? [];
+    if (dDay === undefined) return;
+    event.preventDefault(); // the arrows should not scroll the page
+    const from = current ?? {
+      appointment: a,
+      length: lengthOf(a),
+      grab: 0,
+      day,
+      start: startMin(a),
+      startX: 0,
+      startY: 0,
+      moved: true,
+      saving: false,
+    };
+    const start = Math.min(Math.max(from.start + dMin, firstHour * 60), lastHour * 60 - from.length);
+    setDrag({ ...from, moved: true, day: Math.min(Math.max(from.day + dDay, 0), 6), start });
+  }
+
+  // Save the new place (end of a drag, or Enter). A click without moving does nothing.
+  async function drop() {
     if (!drag || drag.saving) return;
     const a = drag.appointment;
     const unchanged = days[drag.day] === dateIn(a.startsAt, timezone) && drag.start === startMin(a);
@@ -136,7 +168,7 @@ export function WeekView(props: {
       onMoved(moved);
       setError(""); // cleared only now: removing it mid-drag would shift the grid under the pointer
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 409 ? d.moveFailed : errorText(err));
+      setError(err instanceof ApiError && err.status === 409 ? d.moveFailed : errorText(err, t));
     }
     setDrag(null);
   }
@@ -215,11 +247,20 @@ export function WeekView(props: {
                       key={a.id}
                       onPointerDown={(e) => onPointerDown(e, a, i)}
                       onPointerMove={onPointerMove}
-                      onPointerUp={onPointerUp}
+                      onPointerUp={drop}
                       onPointerCancel={() => setDrag(null)}
+                      onKeyDown={(e) => onKeyDown(e, a, i)}
+                      // Tabbing away cancels this visit's keyboard move. Only this visit's: pressing the mouse on
+                      // another visit also blurs this one, and must not cancel the drag that just started there.
+                      onBlur={() => setDrag((cur) => (cur?.appointment.id === a.id && !cur.saving ? null : cur))}
+                      tabIndex={canMove(a) ? 0 : -1}
+                      role={canMove(a) ? "button" : undefined}
+                      aria-label={`${formatTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}${canMove(a) ? ` · ${d.moveKeys}` : ""}`}
                       title={`${formatTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}`}
                       className={`absolute inset-x-1 overflow-hidden rounded-md px-1.5 text-xs leading-4 select-none ${
-                        canMove(a) ? "cursor-grab touch-none bg-teal-600 text-white" : "bg-slate-300 text-slate-700"
+                        canMove(a)
+                          ? "cursor-grab touch-none bg-teal-600 text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-teal-900"
+                          : "bg-slate-300 text-slate-700"
                       } ${dragging ? "opacity-30" : ""}`}
                       // 2px less than the real length leaves a gap between back-to-back visits
                       style={{ top: top(startMin(a)), height: (lengthOf(a) / 60) * HOUR_PX - 2 }}
@@ -234,9 +275,10 @@ export function WeekView(props: {
                   );
                 })}
 
-              {/* Where the visit will land */}
+              {/* Where the visit will land (read out by screen readers while moving with the keyboard) */}
               {drag?.moved && drag.day === i && (
                 <div
+                  role="status"
                   className={`pointer-events-none absolute inset-x-1 rounded-md border-2 border-dashed border-teal-700 bg-teal-100/80 px-1.5 text-xs font-semibold text-teal-900 ${drag.saving ? "animate-pulse" : ""}`}
                   style={{ top: top(drag.start), height: top(drag.start + drag.length) - top(drag.start) }}
                 >

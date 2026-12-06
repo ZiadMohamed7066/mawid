@@ -15,8 +15,8 @@ export function StaffTab({ me, t }: { me: Me; lang: string; t: Dict }) {
     () =>
       api<StaffMember[]>("/staff")
         .then(setStaff)
-        .catch((err) => setError(errorText(err))),
-    [],
+        .catch((err) => setError(errorText(err, t))),
+    [t], // t only changes with the language (a new page)
   );
   useEffect(() => {
     load();
@@ -31,7 +31,7 @@ export function StaffTab({ me, t }: { me: Me; lang: string; t: Dict }) {
       setError("");
       load();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, t, { 409: t.dashboard.emailTaken }));
     }
   }
 
@@ -92,7 +92,7 @@ function HoursEditor({ member, t }: { member: StaffMember; t: Dict }) {
       await api(`/staff/${member.id}/working-hours`, { method: "PUT", body: blocks });
       setMessage(t.dashboard.saved);
     } catch (err) {
-      setMessage(errorText(err));
+      setMessage(errorText(err, t));
     }
   }
 

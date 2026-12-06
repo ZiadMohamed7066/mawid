@@ -16,8 +16,8 @@ export function ServicesTab({ me, lang, t }: { me: Me; lang: string; t: Dict }) 
     () =>
       api<Service[]>("/services")
         .then(setServices)
-        .catch((err) => setError(errorText(err))),
-    [],
+        .catch((err) => setError(errorText(err, t))),
+    [t], // t only changes with the language (a new page)
   );
   useEffect(() => {
     load();
@@ -41,7 +41,7 @@ export function ServicesTab({ me, lang, t }: { me: Me; lang: string; t: Dict }) 
       setError("");
       load();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, t));
     }
   }
 
@@ -50,7 +50,7 @@ export function ServicesTab({ me, lang, t }: { me: Me; lang: string; t: Dict }) 
       await api(`/services/${id}`, { method: "DELETE" });
       load();
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, t));
     }
   }
 

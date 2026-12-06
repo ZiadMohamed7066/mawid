@@ -5,7 +5,12 @@ import { DateTime } from 'luxon';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
-import { isOverlapError } from '../src/appointments/appointments.service.js';
+import {
+  AppointmentsService,
+  isOverlapError,
+  type AppointmentChange,
+} from '../src/appointments/appointments.service.js';
+import { manageToken } from '../src/appointments/manage-token.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 
 // Runs against the real Postgres + Redis from docker-compose (start them first: docker compose up -d).
@@ -176,7 +181,7 @@ describe('Mawid API (e2e)', () => {
       ])
     )
       .map((res) => res.status)
-      .sort();
+      .sort((x, y) => x - y);
     expect(statuses).toEqual([201, 409]);
 
     // A time that is not a slot (inside the hour) is refused.
@@ -292,6 +297,94 @@ describe('Mawid API (e2e)', () => {
     expect(week).toHaveLength(2);
   });
 
+  it('lets the patient cancel or reschedule from the email link', async () => {
+    const owner = await signupClinic('clinic-p2');
+    const slug = `clinic-p2-${run}`;
+    const { body: me } = await owner.get('/auth/me').expect(200);
+    const { body: service } = await owner
+      .post('/services')
+      .send(checkup)
+      .expect(201);
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      startTime: '09:00',
+      endTime: '17:00',
+    }));
+    await owner.put(`/staff/${me.id}/working-hours`).send(everyDay).expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 2 })
+      .toISODate()!;
+    const slotsNow = async () =>
+      (
+        await request(server)
+          .get(`/public/${slug}/slots`)
+          .query({ serviceId: service.id, staffId: me.id, date })
+          .expect(200)
+      ).body as string[];
+    const slots = await slotsNow();
+    const book = async (startsAt: string, phone: string) =>
+      (
+        await request(server)
+          .post(`/public/${slug}/book`)
+          .send({
+            serviceId: service.id,
+            staffId: me.id,
+            startsAt,
+            patient: { name: 'Patient', phone, email: `${phone}@test.local` },
+          })
+          .expect(201)
+      ).body as { id: string };
+    const mine = await book(slots[0], '+201000000021');
+    await book(slots[1], '+201000000022'); // someone else's visit
+    const link = `/manage/${mine.id}/${manageToken(mine.id)}`;
+    const events: AppointmentChange[] = [];
+    const sub = app
+      .get(AppointmentsService)
+      .changes.subscribe((e) => events.push(e));
+
+    // The link opens the visit; a wrong or another visit's token looks like "not found".
+    const { body: view } = await request(server).get(link).expect(200);
+    expect(view.tenant.slug).toBe(slug);
+    expect(view.service.id).toBe(service.id);
+    await request(server).get(`/manage/${mine.id}/wrong-token`).expect(404);
+    await request(server)
+      .get(`/manage/${mine.id}/${manageToken('another-id')}`)
+      .expect(404);
+
+    // Reschedule: only to a free slot.
+    await request(server)
+      .post(`${link}/reschedule`)
+      .send({ startsAt: slots[1] }) // taken by the other patient
+      .expect(409);
+    const offGrid = new Date(Date.parse(slots[3]) + 5 * 60_000).toISOString();
+    await request(server)
+      .post(`${link}/reschedule`)
+      .send({ startsAt: offGrid })
+      .expect(409);
+    const { body: moved } = await request(server)
+      .post(`${link}/reschedule`)
+      .send({ startsAt: slots[3] })
+      .expect(201);
+    expect(moved.startsAt).toBe(slots[3]);
+    expect(await slotsNow()).toContain(slots[0]); // the old time is free again
+    expect(events.at(-1)).toMatchObject({ byPatient: true, type: 'updated' });
+
+    // Cancel: once. Afterwards nothing can be changed.
+    const { body: cancelled } = await request(server)
+      .post(`${link}/cancel`)
+      .expect(201);
+    expect(cancelled.status).toBe('CANCELLED');
+    expect(events.at(-1)?.appointment.status).toBe('CANCELLED');
+    expect(events.at(-1)?.byPatient).toBe(true);
+    await request(server).post(`${link}/cancel`).expect(409);
+    await request(server)
+      .post(`${link}/reschedule`)
+      .send({ startsAt: slots[4] })
+      .expect(409);
+    sub.unsubscribe();
+  });
+
   it('pushes live calendar updates to the same clinic only', async () => {
     await app.listen(0); // a real port: the stream needs a real HTTP connection
     const url = await app.getUrl();
@@ -402,6 +495,15 @@ describe('Mawid API (e2e)', () => {
     const updateA = await collect(streamA, 1000);
     expect(updateA).toContain('"type":"updated"');
     expect(updateA).toContain('"status":"CONFIRMED"');
+    expect(updateA).not.toContain('"byPatient":true'); // the clinic did this one
+
+    // The patient cancels from their email link: the event says so, for the dashboard's toast.
+    await request(server)
+      .post(`/manage/${booked.id}/${manageToken(booked.id)}/cancel`)
+      .expect(201);
+    const cancelA = await collect(streamA, 1000);
+    expect(cancelA).toContain('"status":"CANCELLED"');
+    expect(cancelA).toContain('"byPatient":true');
 
     await streamA.cancel();
     await streamB.cancel();

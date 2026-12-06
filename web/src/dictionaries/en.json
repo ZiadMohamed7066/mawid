@@ -19,7 +19,9 @@
     "submitLogin": "Log in",
     "submitSignup": "Create clinic",
     "noAccount": "No account yet?",
-    "haveAccount": "Already have an account?"
+    "haveAccount": "Already have an account?",
+    "wrongLogin": "Wrong email or password.",
+    "taken": "This email or booking link is already used."
   },
   "timezones": {
     "Africa/Cairo": "Cairo",
@@ -61,9 +63,14 @@
     "previous": "Previous",
     "next": "Next",
     "doctor": "Doctor",
-    "moveHint": "Drag an upcoming appointment to a new time. The patient gets an email.",
+    "moveHint": "Drag an upcoming appointment to a new time, or select it with Tab and use the arrow keys. The patient gets an email.",
     "moveFailed": "Can't move it there: that time is taken, outside working hours, or already past.",
-    "noHours": "No working hours set for this doctor yet."
+    "noHours": "No working hours set for this doctor yet.",
+    "patientCancelled": "Patient cancelled",
+    "patientMoved": "Patient changed the time",
+    "moveKeys": "arrow keys move it, Enter saves, Escape cancels",
+    "weekStartsOn": "Week starts on",
+    "emailTaken": "This email is already used."
   },
   "statuses": {
     "BOOKED": "Booked",
@@ -103,6 +110,35 @@
     "choiceGone": "The service or doctor you picked is no longer available, so we reset your choice. Please choose again. Your name and phone are kept.",
     "slotTaken": "Sorry, the time you picked was just booked by someone else. Please pick another time.",
     "closed": "This clinic isn't taking online bookings right now. Please contact the clinic directly.",
-    "minutes": "min"
+    "minutes": "min",
+    "invalid": "Please check your name and phone number (for example +201001234567)."
+  },
+  "manage": {
+    "title": "Your appointment",
+    "service": "Service",
+    "doctor": "Doctor",
+    "when": "When",
+    "status": "Status",
+    "changeTime": "Change the time",
+    "cancel": "Cancel appointment",
+    "cancelSure": "Cancel this appointment? This can't be undone.",
+    "yesCancel": "Yes, cancel it",
+    "keep": "Keep it",
+    "cancelled": "Your appointment is cancelled. You can book a new one any time.",
+    "moved": "Done! Your appointment is now on",
+    "pickTime": "Pick a new time",
+    "moveTo": "Move it to",
+    "back": "Back",
+    "invalid": "This link doesn't work. Please use the link in your latest email from the clinic.",
+    "locked": "This appointment can't be changed online any more. Please contact the clinic.",
+    "bookNew": "Book a new appointment"
+  },
+  "errors": {
+    "400": "Some details are not valid. Please check them and try again.",
+    "401": "Please log in again.",
+    "403": "You don't have permission to do this.",
+    "404": "This no longer exists. Please reload the page.",
+    "409": "This clashes with something that just changed. Please reload and try again.",
+    "other": "Something went wrong. Please check your connection and try again."
   }
 }

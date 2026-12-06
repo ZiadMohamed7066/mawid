@@ -33,7 +33,7 @@ export function AuthForm({ mode, lang, t }: { mode: "login" | "signup"; lang: st
       await api(`/auth/${mode}`, { method: "POST", body });
       router.push(`/${lang}/dashboard`); // the API set the login cookie
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, t, { 401: a.wrongLogin, 409: a.taken }));
       setBusy(false);
     }
   }

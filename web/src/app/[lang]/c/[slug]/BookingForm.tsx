@@ -95,11 +95,11 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
     const query = new URLSearchParams({ serviceId, staffId, date });
     api<string[]>(`/public/${slug}/slots?${query}`)
       .then((list) => current && setSlots(list)) // a chosen time missing from this list shows "time taken" (slotTaken)
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setError(errorText(err, t)));
     return () => {
       current = false;
     };
-  }, [slug, serviceId, staffId, date, reload]);
+  }, [slug, serviceId, staffId, date, reload, t]);
 
   async function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,7 +123,7 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
       } else if (status === 404) {
         setClinicVersion((n) => n + 1); // the service or doctor was just removed: reload the clinic, choiceGone shows
       } else {
-        setError(errorText(err));
+        setError(errorText(err, t, { 400: b.invalid }));
         setReload((n) => n + 1);
       }
     }

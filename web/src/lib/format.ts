@@ -54,8 +54,9 @@ export const addDays = (date: string, n: number) => {
 /** 0 = Sunday ... 6 = Saturday (the same numbers as working hours). */
 export const weekdayOfDate = (date: string) => utcDay(date).getUTCDay();
 
-/** The Saturday that starts the week of a date (the work week in Egypt and the Gulf starts Saturday or Sunday). */
-export const weekStart = (date: string) => addDays(date, -((weekdayOfDate(date) + 1) % 7));
+/** The first day of the week that contains a date. firstDay: 6 = Saturday (default), 0 = Sunday, 1 = Monday. */
+export const weekStart = (date: string, firstDay = 6) =>
+  addDays(date, -((weekdayOfDate(date) - firstDay + 7) % 7));
 
 /** "Sat 5" / "السبت ٥" for a date string. */
 export const formatDay = (date: string, lang: string) =>

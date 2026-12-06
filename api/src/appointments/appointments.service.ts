@@ -45,12 +45,28 @@ const ROW = {
 
 type AppointmentRow = Prisma.AppointmentGetPayload<{ select: typeof ROW }>;
 
-/** One change to a clinic's appointments: "booked" = a new booking, "updated" = an existing one changed. */
+/**
+ * One change to a clinic's appointments: "booked" = a new booking, "updated" = an existing one changed.
+ * byPatient = the patient did it from their email link (the dashboard tells the clinic).
+ */
 export type AppointmentChange = {
   tenantId: string;
   type: 'booked' | 'updated';
   appointment: AppointmentRow;
+  byPatient?: boolean;
 };
+
+/** An appointment as its patient sees it on the "manage my booking" page. */
+const PATIENT_VIEW = {
+  id: true,
+  startsAt: true,
+  endsAt: true,
+  status: true,
+  patient: { select: { name: true } },
+  service: { select: { id: true, nameAr: true, nameEn: true } },
+  staff: { select: { id: true, name: true } },
+  tenant: { select: { name: true, slug: true, timezone: true } },
+} satisfies Prisma.AppointmentSelect;
 
 @Injectable()
 export class AppointmentsService {
@@ -83,7 +99,12 @@ export class AppointmentsService {
     });
   }
 
-  async setStatus(tenantId: string, id: string, status: AppointmentStatus) {
+  async setStatus(
+    tenantId: string,
+    id: string,
+    status: AppointmentStatus,
+    byPatient = false,
+  ) {
     const { count } = await this.prisma.appointment.updateMany({
       where: { id, tenantId },
       data: { status },
@@ -94,7 +115,7 @@ export class AppointmentsService {
       where: { id },
       select: ROW,
     });
-    this.changes.next({ tenantId, type: 'updated', appointment });
+    this.changes.next({ tenantId, type: 'updated', appointment, byPatient });
     return { id, status };
   }
 
@@ -185,6 +206,12 @@ export class AppointmentsService {
       throw error;
     }
 
+    // Confirmation email now (with the link to cancel or change it), reminder 24h before.
+    await this.reminders.add(
+      'booked',
+      { appointmentId: appointment.id },
+      RETRY,
+    );
     await this.scheduleReminder(appointment.id, startsAt);
     this.changes.next({ tenantId, type: 'booked', appointment }); // open dashboards of this clinic show it now
     const { id, endsAt, status } = appointment;
@@ -234,6 +261,66 @@ export class AppointmentsService {
     )
       throw new ConflictException('This time is outside working hours');
 
+    return this.applyMove(tenantId, id, startsAt, endsAt, false);
+  }
+
+  /** The patient's own appointment, opened from the link in their email. */
+  forPatient(id: string) {
+    return this.prisma.appointment.findUnique({
+      where: { id },
+      select: PATIENT_VIEW,
+    });
+  }
+
+  /** The patient cancels from their email link. */
+  async cancelByPatient(id: string) {
+    const current = await this.upcoming(id);
+    await this.setStatus(current.tenantId, id, 'CANCELLED', true);
+    return this.forPatient(id);
+  }
+
+  /** The patient picks a new time from their email link: only a free slot, like a new booking. */
+  async rescheduleByPatient(id: string, startsAtIso: string) {
+    const current = await this.upcoming(id);
+    const startsAt = new Date(startsAtIso);
+    const { timezone } = await this.prisma.tenant.findUniqueOrThrow({
+      where: { id: current.tenantId },
+    });
+    const { slots } = await this.freeSlots(current.tenantId, {
+      serviceId: current.serviceId,
+      staffId: current.staffId,
+      date: localDate(startsAt, timezone),
+    });
+    if (!slots.includes(startsAt.toISOString()))
+      throw new ConflictException('This time is no longer available');
+    const length = current.endsAt.getTime() - current.startsAt.getTime();
+    const endsAt = new Date(startsAt.getTime() + length);
+    await this.applyMove(current.tenantId, id, startsAt, endsAt, true);
+    return this.forPatient(id);
+  }
+
+  /** An appointment that can still be changed (booked or confirmed, not started yet), else 409. */
+  private async upcoming(id: string) {
+    const current = await this.prisma.appointment.findUnique({
+      where: { id },
+    });
+    if (!current) throw new NotFoundException('Appointment not found');
+    if (
+      !['BOOKED', 'CONFIRMED'].includes(current.status) ||
+      current.startsAt <= new Date()
+    )
+      throw new ConflictException('This appointment can no longer be changed');
+    return current;
+  }
+
+  /** Save the new time, then: reminder follows, patient gets a "moved" email, dashboards update. */
+  private async applyMove(
+    tenantId: string,
+    id: string,
+    startsAt: Date,
+    endsAt: Date,
+    byPatient: boolean,
+  ) {
     let appointment;
     try {
       appointment = await this.prisma.appointment.update({
@@ -247,28 +334,28 @@ export class AppointmentsService {
         throw new ConflictException('This time is no longer available');
       throw error;
     }
-
-    // The reminder follows the new time. Under 24h away it would go out at once, next to the "moved"
-    // email that already gives the new time, so then there is no separate reminder.
-    if (startsAt.getTime() - DAY_MS > Date.now())
-      await this.scheduleReminder(id, startsAt);
-    else await this.reminders.remove(id);
+    await this.scheduleReminder(id, startsAt);
     // Tell the patient right away (sent by ReminderProcessor, which skips patients without email).
     await this.reminders.add('moved', { appointmentId: id }, RETRY);
-    this.changes.next({ tenantId, type: 'updated', appointment });
+    this.changes.next({ tenantId, type: 'updated', appointment, byPatient });
     return appointment;
   }
 
-  /** Email reminder 24h before. If the visit is sooner than that, it is sent right away. Replaces an older one. */
+  /**
+   * Email reminder 24h before; replaces an older one. A visit less than 24h away gets none: the
+   * "booked" or "moved" email the patient just got already gives the time.
+   */
   private async scheduleReminder(appointmentId: string, startsAt: Date) {
     await this.reminders.remove(appointmentId);
+    const delay = startsAt.getTime() - DAY_MS - Date.now();
+    if (delay <= 0) return;
     await this.reminders.add(
       'send',
       { appointmentId },
       {
         ...RETRY,
         jobId: appointmentId, // lets us remove it if the appointment is cancelled or moved
-        delay: Math.max(0, startsAt.getTime() - DAY_MS - Date.now()),
+        delay,
       },
     );
   }

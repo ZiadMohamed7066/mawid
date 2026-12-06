@@ -10,6 +10,20 @@ import { WeekView } from "./WeekView";
 // ISO times from the API all have the same format, so comparing the text sorts them by time.
 const byTime = (a: Appointment, b: Appointment) => a.startsAt.localeCompare(b.startsAt);
 
+const FIRST_DAY_KEY = "mawid-week-starts-on";
+/** The saved first day of the week (6 = Saturday if none was chosen, or storage is blocked). */
+function readFirstDay() {
+  try {
+    const saved = Number(localStorage.getItem(FIRST_DAY_KEY) ?? 6);
+    return [6, 0, 1].includes(saved) ? saved : 6;
+  } catch {
+    return 6;
+  }
+}
+
+// Toast title (a dashboard dictionary key) for each thing a patient can do.
+const TOAST = { booked: "newBooking", cancelled: "patientCancelled", moved: "patientMoved" } as const;
+
 type Range = { first: string; last: string }; // the days on screen, "2026-12-05".."2026-12-11"
 
 /** Put a changed appointment into the list: replaced if it is still on screen, dropped if it moved away. */
@@ -26,12 +40,15 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
   const [date, setDate] = useState(() => todayIn(timezone));
   const [view, setView] = useState<"day" | "week">("day");
   const days = view === "week" ? 7 : 1;
-  const first = view === "week" ? weekStart(date) : date;
+  // Saturday, Sunday or Monday: a choice for this browser (a reading preference, so not stored for the whole clinic).
+  const [firstDay, setFirstDay] = useState(() => readFirstDay());
+  const first = view === "week" ? weekStart(date, firstDay) : date;
   const [items, setItems] = useState<Appointment[] | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0); // bump to fetch the day again
   const [live, setLive] = useState(false);
-  const [latest, setLatest] = useState<Appointment | null>(null); // newest booking: highlighted row + toast
+  // What patients just did (new booking, or a change from their email link): highlighted row + toast
+  const [latest, setLatest] = useState<{ appointment: Appointment; kind: keyof typeof TOAST } | null>(null);
   const shown = useRef<Range>({ first, last: first }); // the live listener reads it without reconnecting
   const d = t.dashboard;
 
@@ -47,11 +64,11 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
         setItems(list);
         setLoadedFor(`${first}+${days}`);
       })
-      .catch((err) => current && setError(errorText(err)));
+      .catch((err) => current && setError(errorText(err, t)));
     return () => {
       current = false;
     };
-  }, [first, days, reload]);
+  }, [first, days, reload, t]);
   const ready = loadedFor === range;
 
   // Live calendar: the server sends each changed appointment, and we update just that row.
@@ -75,9 +92,11 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
         if (events.readyState === EventSource.CLOSED) retry = setTimeout(reconnect, 5000);
       };
       events.onmessage = (event) => {
-        const { type, appointment } = JSON.parse(event.data) as AppointmentChange;
+        const { type, appointment, byPatient } = JSON.parse(event.data) as AppointmentChange;
         setItems((list) => upsert(list, appointment, shown.current, timezone));
-        if (type === "booked") setLatest(appointment); // only patients book, so this is never your own action
+        // Only patients book, and byPatient marks their own changes: never something you just did yourself.
+        if (type === "booked") setLatest({ appointment, kind: "booked" });
+        else if (byPatient) setLatest({ appointment, kind: appointment.status === "CANCELLED" ? "cancelled" : "moved" });
       };
     };
     // Before trying again: if the login has expired (401), go to the login page instead of retrying forever.
@@ -110,7 +129,7 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
       await api(`/appointments/${id}/status`, { method: "PATCH", body: { status } });
       setItems((list) => list?.map((a) => (a.id === id ? { ...a, status } : a)) ?? null);
     } catch (err) {
-      setError(errorText(err));
+      setError(errorText(err, t));
     }
   }
 
@@ -143,6 +162,30 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
               </button>
             ))}
           </div>
+          {view === "week" && (
+            <label className="block">
+              <span className="label">{d.weekStartsOn}</span>
+              <select
+                className="input"
+                value={firstDay}
+                onChange={(e) => {
+                  const day = Number(e.target.value);
+                  setFirstDay(day);
+                  try {
+                    localStorage.setItem(FIRST_DAY_KEY, String(day));
+                  } catch {
+                    // storage blocked: the choice lasts until the page is closed
+                  }
+                }}
+              >
+                {[6, 0, 1].map((day) => (
+                  <option key={day} value={day}>
+                    {t.weekdays[day]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <span className={`flex items-center gap-2 text-sm ${live ? "text-teal-700" : "text-slate-400"}`}>
           <span className={`h-2 w-2 rounded-full ${live ? "bg-teal-600" : "bg-slate-300"}`} />
@@ -181,7 +224,7 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
               {items.map((a) => (
                 <tr
                   key={a.id}
-                  className={`border-t border-slate-100 transition-colors duration-1000 ${latest?.id === a.id ? "bg-teal-50" : ""}`}
+                  className={`border-t border-slate-100 transition-colors duration-1000 ${latest?.appointment.id === a.id ? "bg-teal-50" : ""}`}
                 >
                   <td className="py-3 pe-2 font-semibold whitespace-nowrap">{formatTime(a.startsAt, timezone, lang)}</td>
                   <td>
@@ -218,8 +261,8 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
       <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-4 sm:start-auto sm:end-4">
         {latest && (
           <div className="rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">
-            <strong>{d.newBooking}:</strong> <bdi>{latest.patient.name}</bdi> ·{" "}
-            {formatDateTime(latest.startsAt, timezone, lang)}
+            <strong>{d[TOAST[latest.kind]]}:</strong> <bdi>{latest.appointment.patient.name}</bdi> ·{" "}
+            {formatDateTime(latest.appointment.startsAt, timezone, lang)}
           </div>
         )}
       </div>

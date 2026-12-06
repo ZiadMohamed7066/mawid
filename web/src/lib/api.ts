@@ -1,3 +1,5 @@
+import type { Dict } from "@/i18n";
+
 // Calls the NestJS API through Next's /api proxy (see next.config.ts).
 // The browser sends the login cookie automatically because it is the same origin.
 
@@ -27,8 +29,14 @@ export async function api<T = unknown>(path: string, options: { method?: string;
   return data as T;
 }
 
-/** The error text to show the user. */
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/**
+ * The error to show the user, in the page's language (the API's own messages are English, for developers).
+ * Picked by HTTP status; `special` gives better words where the page knows what a status means there.
+ */
+export function errorText(error: unknown, t: Dict, special: Partial<Record<number, string>> = {}) {
+  const status = error instanceof ApiError ? error.status : 0;
+  return special[status] ?? t.errors[String(status) as keyof Dict["errors"]] ?? t.errors.other;
+}
 
 // Shapes returned by the API (they match the `select` blocks in the backend services).
 export type Role = "OWNER" | "ADMIN" | "STAFF";
@@ -53,4 +61,19 @@ export type Appointment = {
   staff: { id: string; name: string };
 };
 /** A live calendar message from GET /appointments/events. */
-export type AppointmentChange = { type: "booked" | "updated"; appointment: Appointment };
+export type AppointmentChange = {
+  type: "booked" | "updated";
+  appointment: Appointment;
+  byPatient?: boolean; // the patient changed it from their email link
+};
+/** The patient's own appointment, on the page opened from their email link. */
+export type PatientAppointment = {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  status: Status;
+  patient: { name: string };
+  service: { id: string; nameAr: string; nameEn: string };
+  staff: { id: string; name: string };
+  tenant: { name: string; slug: string; timezone: string };
+};

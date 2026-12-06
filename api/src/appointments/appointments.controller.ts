@@ -41,7 +41,9 @@ export class AppointmentsController {
   events(@CurrentUser() user: AuthUser): Observable<MessageEvent> {
     const changes = this.appointments.changes.pipe(
       filter((change) => change.tenantId === user.tenantId), // only your own clinic
-      map(({ type, appointment }) => ({ data: { type, appointment } })),
+      map(({ type, appointment, byPatient }) => ({
+        data: { type, appointment, byPatient },
+      })),
     );
     // A comment line every 20s keeps proxies from closing a quiet connection.
     const keepAlive = interval(20_000).pipe(map(() => ({ comment: 'ping' })));
