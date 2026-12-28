@@ -213,6 +213,208 @@ describe('Mawid API (e2e)', () => {
     expect(isOverlapError(error)).toBe(true);
   });
 
+  it('still books when the queue hangs, and the hourly reconcile puts the reminder back', async () => {
+    const owner = await signupClinic('clinic-rq');
+    const slug = `clinic-rq-${run}`;
+    const { body: me } = await owner.get('/auth/me').expect(200);
+    const { body: service } = await owner.post('/services').send(checkup).expect(201);
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      startTime: '09:00',
+      endTime: '17:00',
+    }));
+    await owner.put(`/staff/${me.id}/working-hours`).send(everyDay).expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 5 })
+      .toISODate()!;
+    const { body: slots } = await request(server)
+      .get(`/public/${slug}/slots`)
+      .query({ serviceId: service.id, staffId: me.id, date })
+      .expect(200);
+
+    // Redis unreachable: every queue call hangs. The booking is still saved and answered.
+    const reminders = app.get(AppointmentsService)['reminders'];
+    const hang = () => new Promise<never>(() => {});
+    const add = vi.spyOn(reminders, 'add').mockImplementation(hang);
+    const remove = vi.spyOn(reminders, 'remove').mockImplementation(hang);
+    const started = Date.now();
+    const { body: visit } = await request(server)
+      .post(`/public/${slug}/book`)
+      .send({
+        serviceId: service.id,
+        staffId: me.id,
+        startsAt: slots[0],
+        patient: { name: 'Patient', phone: '+201000000301' },
+      })
+      .expect(201);
+    expect(Date.now() - started).toBeLessThan(8_000); // gave up on the queue, didn't wait forever
+    add.mockRestore();
+    remove.mockRestore();
+    expect(await reminders.getJob(visit.id)).toBeFalsy(); // the reminder is missing...
+
+    await app.get(AppointmentsService).reconcileReminders();
+    const job = await reminders.getJob(visit.id); // ...until the reconcile job runs
+    expect(job?.name).toBe('send');
+
+    // Moving it twice keeps exactly one reminder, at the new time minus 24h.
+    for (const time of ['11:00', '12:00'])
+      await owner
+        .patch(`/appointments/${visit.id}`)
+        .send({ date, time })
+        .expect(200);
+    const moved = await reminders.getJob(visit.id);
+    const startsAt = DateTime.fromISO(`${date}T12:00`, { zone: 'Africa/Cairo' });
+    expect(moved!.timestamp + moved!.delay).toBeCloseTo(
+      startsAt.minus({ days: 1 }).toMillis(),
+      -4, // within ~10 s
+    );
+    const delayed = await reminders.getDelayed();
+    expect(delayed.filter((j) => j.id === visit.id)).toHaveLength(1);
+  }, 20_000);
+
+  it("never lets one clinic read or change another clinic's data", async () => {
+    // Clinic A with a service, working hours, time off and a booked visit.
+    const a = await signupClinic('clinic-iso-a');
+    const slugA = `clinic-iso-a-${run}`;
+    const { body: meA } = await a.get('/auth/me').expect(200);
+    const { body: service } = await a.post('/services').send(checkup).expect(201);
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      startTime: '09:00',
+      endTime: '17:00',
+    }));
+    await a.put(`/staff/${meA.id}/working-hours`).send(everyDay).expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 4 })
+      .toISODate()!;
+    const { body: off } = await a
+      .post(`/staff/${meA.id}/time-off`)
+      .send({ from: `${date}T15:00`, to: `${date}T16:00` })
+      .expect(201);
+    const { body: slots } = await request(server)
+      .get(`/public/${slugA}/slots`)
+      .query({ serviceId: service.id, staffId: meA.id, date })
+      .expect(200);
+    const { body: visit } = await request(server)
+      .post(`/public/${slugA}/book`)
+      .send({
+        serviceId: service.id,
+        staffId: meA.id,
+        startsAt: slots[0],
+        patient: { name: 'Private Patient', phone: '+201000000201' },
+      })
+      .expect(201);
+
+    // Clinic B, signed in, uses A's ids everywhere: every write is a 404, every list stays empty of A.
+    const b = await signupClinic('clinic-iso-b');
+    const slugB = `clinic-iso-b-${run}`;
+    const { body: meB } = await b.get('/auth/me').expect(200);
+    await b.patch(`/services/${service.id}`).send({ price: 1 }).expect(404);
+    await b.delete(`/services/${service.id}`).expect(404);
+    await b.put(`/staff/${meA.id}/working-hours`).send(everyDay).expect(404);
+    await b
+      .post(`/staff/${meA.id}/time-off`)
+      .send({ from: `${date}T10:00`, to: `${date}T11:00` })
+      .expect(404);
+    await b.delete(`/staff/${meA.id}/time-off/${off.id}`).expect(404);
+    await b.delete(`/staff/${meB.id}/time-off/${off.id}`).expect(404);
+    await b
+      .patch(`/appointments/${visit.id}/status`)
+      .send({ status: 'CANCELLED' })
+      .expect(404);
+    await b
+      .patch(`/appointments/${visit.id}`)
+      .send({ date, time: '12:00' })
+      .expect(404);
+
+    const lists = await Promise.all([
+      b.get('/services').expect(200),
+      b.get('/staff').expect(200),
+      b.get('/appointments').query({ date, days: 7 }).expect(200),
+    ]);
+    for (const { text } of lists) {
+      expect(text).not.toContain(service.id);
+      expect(text).not.toContain(meA.id);
+      expect(text).not.toContain(visit.id);
+      expect(text).not.toContain('Private Patient');
+    }
+
+    // B's public page can't be used to see or book A's service or doctor.
+    await request(server)
+      .get(`/public/${slugB}/slots`)
+      .query({ serviceId: service.id, staffId: meA.id, date })
+      .expect(404);
+    await request(server)
+      .post(`/public/${slugB}/book`)
+      .send({
+        serviceId: service.id,
+        staffId: meA.id,
+        startsAt: slots[1],
+        patient: { name: 'Sneaky', phone: '+201000000202' },
+      })
+      .expect(404);
+
+    // A's data is untouched.
+    const { body: dayA } = await a
+      .get('/appointments')
+      .query({ date })
+      .expect(200);
+    expect(dayA).toMatchObject([{ id: visit.id, status: 'BOOKED' }]);
+  });
+
+  it('follows the status rules and restores a cancelled visit only into a free time', async () => {
+    const owner = await signupClinic('clinic-st');
+    const slug = `clinic-st-${run}`;
+    const { body: me } = await owner.get('/auth/me').expect(200);
+    const { body: service } = await owner
+      .post('/services')
+      .send(checkup)
+      .expect(201);
+    const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
+      weekday,
+      startTime: '09:00',
+      endTime: '17:00',
+    }));
+    await owner.put(`/staff/${me.id}/working-hours`).send(everyDay).expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 3 })
+      .toISODate()!;
+    const { body: slots } = await request(server)
+      .get(`/public/${slug}/slots`)
+      .query({ serviceId: service.id, staffId: me.id, date })
+      .expect(200);
+    const book = (startsAt: string, phone: string) =>
+      request(server)
+        .post(`/public/${slug}/book`)
+        .send({
+          serviceId: service.id,
+          staffId: me.id,
+          startsAt,
+          patient: { name: 'Patient', phone },
+        })
+        .expect(201)
+        .then((res) => res.body as { id: string });
+    const setStatus = (id: string, status: string) =>
+      owner.patch(`/appointments/${id}/status`).send({ status });
+
+    const first = await book(slots[0], '+201000000101');
+    await setStatus(first.id, 'CANCELLED').expect(200);
+    await setStatus(first.id, 'DONE').expect(409); // a cancelled visit can't be "done"
+
+    // Its time is free again, so restoring works and brings back the reminder.
+    await setStatus(first.id, 'BOOKED').expect(200);
+    const reminders = app.get(AppointmentsService)['reminders'];
+    expect(await reminders.getJob(first.id)).toBeTruthy();
+
+    // Cancelled again, someone else takes the time: restoring is refused with 409, not a crash.
+    await setStatus(first.id, 'CANCELLED').expect(200);
+    await book(slots[0], '+201000000102');
+    await setStatus(first.id, 'BOOKED').expect(409);
+  });
+
   it('moves an appointment only to a free time inside working hours', async () => {
     const owner = await signupClinic('clinic-m');
     const slug = `clinic-m-${run}`;
@@ -295,6 +497,129 @@ describe('Mawid API (e2e)', () => {
       })
       .expect(200);
     expect(week).toHaveLength(2);
+  });
+
+  it('keeps breaks and time off free of bookings and moves', async () => {
+    const owner = await signupClinic('clinic-t');
+    const slug = `clinic-t-${run}`;
+    const { body: me } = await owner.get('/auth/me').expect(200);
+    const { body: service } = await owner
+      .post('/services')
+      .send(checkup)
+      .expect(201);
+    // A daily break is two working blocks: 09-13 and 14-17.
+    const withBreak = [0, 1, 2, 3, 4, 5, 6].flatMap((weekday) => [
+      { weekday, startTime: '09:00', endTime: '13:00' },
+      { weekday, startTime: '14:00', endTime: '17:00' },
+    ]);
+    await owner
+      .put(`/staff/${me.id}/working-hours`)
+      .send(withBreak)
+      .expect(200);
+    const date = DateTime.now()
+      .setZone('Africa/Cairo')
+      .plus({ days: 1 })
+      .toISODate()!;
+    const next = DateTime.fromISO(date).plus({ days: 1 }).toISODate()!;
+    const at = (time: string) =>
+      DateTime.fromISO(`${date}T${time}`, { zone: 'Africa/Cairo' })
+        .toUTC()
+        .toISO();
+    const slots = async () =>
+      (
+        await request(server)
+          .get(`/public/${slug}/slots`)
+          .query({ serviceId: service.id, staffId: me.id, date })
+          .expect(200)
+      ).body as string[];
+    const book = (time: string, phone: string) =>
+      request(server)
+        .post(`/public/${slug}/book`)
+        .send({
+          serviceId: service.id,
+          staffId: me.id,
+          startsAt: at(time),
+          patient: { name: 'Patient', phone },
+        });
+
+    let free = await slots();
+    expect(free).toContain(at('12:30'));
+    expect(free).not.toContain(at('13:00')); // the break
+    expect(free).not.toContain(at('13:30'));
+    expect(free).toContain(at('14:00'));
+
+    const { body: visit } = await book('10:00', '+201000000031').expect(201);
+
+    // Time off 09:00-11:00 tomorrow: the 10:00 visit is reported, not deleted.
+    const { body: added } = await owner
+      .post(`/staff/${me.id}/time-off`)
+      .send({
+        from: `${date}T09:00`,
+        to: `${date}T11:00`,
+        reason: 'Conference',
+      })
+      .expect(201);
+    expect(added.clashes.map((c: { id: string }) => c.id)).toEqual([visit.id]);
+    expect(added.member.timeOff).toHaveLength(1);
+    const off = added.member.timeOff[0];
+    expect(off.startsAt).toBe(at('09:00'));
+    expect(off.reason).toBe('Conference');
+
+    free = await slots();
+    expect(free).not.toContain(at('09:00'));
+    expect(free).not.toContain(at('10:30'));
+    expect(free).toContain(at('11:00'));
+    await book('09:30', '+201000000032').expect(409);
+
+    // The dashboard can't move a visit into time off, but can move it out.
+    const move = (time: string) =>
+      owner.patch(`/appointments/${visit.id}`).send({ date, time });
+    await move('09:00').expect(409);
+    await move('12:00').expect(200);
+    await move('13:00').expect(409); // the break is outside working hours
+
+    // Rules: owners/admins only, from before to, only this clinic's staff.
+    const nurseEmail = `nurse-t-${run}@test.local`;
+    await owner
+      .post('/staff')
+      .send({
+        name: 'Nurse',
+        email: nurseEmail,
+        password: 'password123',
+        role: 'STAFF',
+      })
+      .expect(201);
+    const nurse = request.agent(server);
+    await nurse
+      .post('/auth/login')
+      .send({ email: nurseEmail, password: 'password123' })
+      .expect(200);
+    await nurse
+      .post(`/staff/${me.id}/time-off`)
+      .send({ from: `${date}T15:00`, to: `${date}T16:00` })
+      .expect(403);
+    await owner
+      .post(`/staff/${me.id}/time-off`)
+      .send({ from: `${date}T16:00`, to: `${date}T15:00` })
+      .expect(400);
+    await (
+      await signupClinic('clinic-u')
+    )
+      .post(`/staff/${me.id}/time-off`)
+      .send({ from: `${date}T15:00`, to: `${date}T16:00` })
+      .expect(404);
+
+    // Removing it frees the times again; removing twice is 404.
+    await owner.delete(`/staff/${me.id}/time-off/${off.id}`).expect(200);
+    await owner.delete(`/staff/${me.id}/time-off/${off.id}`).expect(404);
+    expect(await slots()).toContain(at('09:00'));
+
+    // A whole day off (00:00 to 00:00 the next day) leaves no free time at all.
+    await owner
+      .post(`/staff/${me.id}/time-off`)
+      .send({ from: `${date}T00:00`, to: `${next}T00:00` })
+      .expect(201);
+    expect(await slots()).toEqual([]);
   });
 
   it('lets the patient cancel or reschedule from the email link', async () => {

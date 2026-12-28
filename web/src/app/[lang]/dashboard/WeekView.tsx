@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import type { Dict } from "@/i18n";
-import { api, ApiError, errorText, type Appointment, type StaffMember } from "@/lib/api";
+import { api, ApiError, errorText, type Appointment, type StaffMember, type TimeOff } from "@/lib/api";
 import {
   addDays,
   dateIn,
@@ -89,6 +89,16 @@ export function WeekView(props: {
   const firstHour = edges.length ? Math.floor(Math.min(...edges) / 60) : 9;
   const lastHour = edges.length ? Math.ceil(Math.max(...edges) / 60) : 17;
   const top = (minutes: number) => ((minutes - firstHour * 60) / 60) * HOUR_PX;
+
+  // The part of a time off that falls on `day`, in minutes since midnight, cut to the hours shown (or null).
+  const offOn = (off: TimeOff, day: string) => {
+    const first = dateIn(off.startsAt, timezone);
+    const last = dateIn(off.endsAt, timezone);
+    if (day < first || day > last) return null;
+    const from = Math.max(day === first ? minutesIn(off.startsAt, timezone) : 0, firstHour * 60);
+    const to = Math.min(day === last ? minutesIn(off.endsAt, timezone) : 24 * 60, lastHour * 60);
+    return from < to ? { from, to } : null;
+  };
 
   const now = new Date().toISOString();
   const canMove = (a: Appointment) => (a.status === "BOOKED" || a.status === "CONFIRMED") && a.startsAt > now;
@@ -277,6 +287,30 @@ export function WeekView(props: {
                   />
                 ))}
 
+              {/* Time off is striped: nothing can be booked or moved there. */}
+              {member?.timeOff.map((off) => {
+                const part = offOn(off, day);
+                if (!part) return null;
+                return (
+                  <div
+                    key={off.id}
+                    className="absolute inset-x-0 overflow-hidden p-1"
+                    style={{
+                      top: top(part.from),
+                      height: top(part.to) - top(part.from),
+                      backgroundImage:
+                        "repeating-linear-gradient(45deg, rgb(203 213 225) 0 6px, rgb(241 245 249) 6px 12px)",
+                    }}
+                  >
+                    <span className="inline-block rounded bg-white/90 px-1 text-xs leading-4 font-semibold text-slate-700">
+                      {d.off}
+                      {off.reason && " · "}
+                      {off.reason && <bdi>{off.reason}</bdi>}
+                    </span>
+                  </div>
+                );
+              })}
+
               {visits
                 .filter((a) => dateIn(a.startsAt, timezone) === day)
                 .map((a) => {
@@ -300,9 +334,10 @@ export function WeekView(props: {
                       // Every visit can be reached and opened from the keyboard (details); only upcoming ones move.
                       tabIndex={0}
                       role="button"
-                      // The day is in the name (a screen reader doesn't announce the column); the keys are a
-                      // description, read after a pause, so they aren't repeated inside every visit's name.
-                      aria-label={`${formatDateTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}`}
+                      // The name starts with the visible text, word for word (WCAG 2.5.3: a voice-control user says
+                      // what they see), then the day and time (a screen reader doesn't announce the column). The keys
+                      // are a description, read after a pause, so they aren't repeated inside every visit's name.
+                      aria-label={`${a.patient.name} ${lang === "ar" ? a.service.nameAr : a.service.nameEn}${lang === "ar" ? "، " : ", "}${formatDateTime(a.startsAt, timezone, lang)}`}
                       aria-describedby={canMove(a) ? "keys-move" : "keys-details"}
                       title={`${formatTime(a.startsAt, timezone, lang)} · ${a.patient.name} · ${lang === "ar" ? a.service.nameAr : a.service.nameEn}`}
                       className={`absolute inset-x-1 overflow-hidden rounded-md px-1.5 text-xs leading-4 select-none ${
@@ -314,6 +349,7 @@ export function WeekView(props: {
                       style={{ top: top(startMin(a)), height: (lengthOf(a) / 60) * HOUR_PX - 2 }}
                     >
                       <bdi className="block truncate font-semibold">{a.patient.name}</bdi>
+                      {/* a real space, so the visible text reads "name service" (not "nameservice") */}{" "}
                       {lengthOf(a) >= 30 && (
                         <span className="block truncate opacity-90">
                           {lang === "ar" ? a.service.nameAr : a.service.nameEn}

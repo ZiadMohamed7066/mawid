@@ -64,6 +64,12 @@ export const formatDay = (date: string, lang: string) =>
     utcDay(date),
   );
 
+/** "Saturday 12 December" / "السبت ١٢ ديسمبر" for a date string. */
+export const formatDate = (date: string, lang: string) =>
+  new Intl.DateTimeFormat(intlLocale(lang), { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" }).format(
+    utcDay(date),
+  );
+
 /** Minutes since midnight of a UTC time, on the clinic's clock (10:15 there -> 615). */
 export const minutesIn = (iso: string, timezone: string) => {
   const parts = new Intl.DateTimeFormat("en-GB", {

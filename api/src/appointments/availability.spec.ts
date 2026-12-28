@@ -133,3 +133,63 @@ describe('insideHours', () => {
     ).toBe(false);
   });
 });
+
+// Egypt's summer time: on Friday 2027-04-30 the clock jumps 00:00 -> 01:00 (that hour never happens);
+// on Thursday 2027-10-28 it goes back at 24:00 -> 23:00 (23:00-24:00 happens twice).
+describe('Egypt summer-time switch days', () => {
+  const cairo = { ...base, timezone: 'Africa/Cairo', now: new Date('2027-01-01T00:00:00Z') };
+
+  it('the spring day is 23 hours long and the autumn day 25', () => {
+    const hours = (d: string) => {
+      const { from, to } = dayRange(d, 'Africa/Cairo');
+      return (to.getTime() - from.getTime()) / 3_600_000;
+    };
+    expect(hours('2027-04-30')).toBe(23);
+    expect(hours('2027-10-28')).toBe(25);
+  });
+
+  it('daytime hours use the new offset right after each switch', () => {
+    // 09:00 is UTC+3 on the spring day (06:00Z) and UTC+2 the day after the autumn switch (07:00Z).
+    expect(freeSlots({ ...cairo, date: '2027-04-30' })[0]).toBe('2027-04-30T06:00:00.000Z');
+    expect(freeSlots({ ...cairo, date: '2027-10-29' })[0]).toBe('2027-10-29T07:00:00.000Z');
+  });
+
+  it('offers no slot in the hour that does not exist', () => {
+    // A block from midnight: 00:00-01:00 is skipped, so only 01:00 and 01:30 (UTC+3) remain.
+    const slots = freeSlots({
+      ...cairo,
+      date: '2027-04-30',
+      blocks: [{ startTime: '00:00', endTime: '02:00' }],
+    });
+    expect(slots).toEqual(['2027-04-29T22:00:00.000Z', '2027-04-29T22:30:00.000Z']);
+  });
+
+  it('counts the repeated hour as real time, with every slot a different instant', () => {
+    // 22:00-23:59 on the wall clock is 2h59m of real time that night: 5 whole 30-minute slots.
+    const slots = freeSlots({
+      ...cairo,
+      date: '2027-10-28',
+      blocks: [{ startTime: '22:00', endTime: '23:59' }],
+    });
+    expect(new Set(slots).size).toBe(slots.length); // no instant twice
+    expect(slots[0]).toBe('2027-10-28T19:00:00.000Z'); // 22:00 at UTC+3
+    expect(slots.length).toBe(5);
+    expect(localDate(new Date(slots.at(-1)!), 'Africa/Cairo')).toBe('2027-10-28');
+  });
+
+  it('keeps a visit inside working hours on both switch days', () => {
+    for (const date of ['2027-04-30', '2027-10-28']) {
+      const [first] = freeSlots({ ...cairo, date });
+      const start = new Date(first);
+      expect(
+        insideHours({
+          date,
+          timezone: 'Africa/Cairo',
+          blocks: base.blocks,
+          start,
+          end: new Date(start.getTime() + 30 * 60_000),
+        }),
+      ).toBe(true);
+    }
+  });
+});

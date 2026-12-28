@@ -52,6 +52,7 @@ Patients get an email reminder before their visit.
   - week view: click (or Enter/Space) a visit to open its details in a modal `<dialog>` with a date and time field to move it — no dragging needed (2.5.7); 15-minute visits are 24px tall (2.5.8); after a move, focus goes back to the visit
   - visits in the grid say their day and time (the column isn't announced); the key instructions are a description, not repeated inside every name
   - toasts stay until closed (no time limit, 2.2.1), with a labelled close button outside the live region
+- [x] **Breaks and time off**: a daily break per working day (saved as two working blocks), and one-off time off per doctor (whole days or a few hours, with a reason). Patients can't book those times and the dashboard can't move a visit into them; visits already booked inside new time off are listed so the clinic can move or cancel them. The week view shows time off as a striped area
 - [ ] Paymob subscriptions (Free / Pro)
 - [ ] Analytics (bookings, no-show rate, revenue)
 - [ ] Hardening: Swagger docs, rate limiting, logs, health check, browser tests
@@ -180,7 +181,7 @@ npm run test:e2e    # whole API against the real database (docker compose must b
 Marked in the code with `shortcut:` comments.
 
 - Owner sets a first password for staff — email invitations later
-- One working block per day in the UI (the API already accepts split shifts)
+- One break per day in the hours editor (the API accepts any number of working blocks)
 - A user belongs to one clinic (add a Membership table for multi-clinic staff)
 - Prices are whole numbers
 - No refresh tokens / password reset yet; the login cookie lasts 7 days

@@ -1,5 +1,6 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import type { Job } from 'bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import type { Job, Queue } from 'bullmq';
+import { AppointmentsService } from './appointments.service.js';
 import { DateTime } from 'luxon';
 import nodemailer from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -16,11 +17,25 @@ export class ReminderProcessor extends WorkerHost {
     port: Number(process.env.SMTP_PORT ?? 1025),
   });
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly appointments: AppointmentsService,
+    @InjectQueue('reminders') private readonly queue: Queue,
+  ) {
     super();
   }
 
+  /** Every hour, put back reminders that could not be queued (see AppointmentsService.reconcileReminders). */
+  async onModuleInit() {
+    await this.queue.upsertJobScheduler(
+      'reconcile',
+      { every: 60 * 60 * 1000 },
+      { name: 'reconcile', opts: { removeOnComplete: true, removeOnFail: 50 } },
+    );
+  }
+
   async process(job: Job<{ appointmentId: string }>) {
+    if (job.name === 'reconcile') return this.appointments.reconcileReminders();
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: job.data.appointmentId },
       include: { patient: true, service: true, tenant: true },

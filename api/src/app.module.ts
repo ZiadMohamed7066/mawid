@@ -5,6 +5,8 @@ import { ServicesModule } from './services/services.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
 import { PublicModule } from './public/public.module.js';
+import { HealthModule } from './health/health.module.js';
+import { RateLimitModule } from './rate-limit.js';
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { PublicModule } from './public/public.module.js';
       },
     }),
     AuthModule, // first: its guard protects every route below
+    RateLimitModule, // after AuthModule, so a signed-in clinic is counted per user
+    HealthModule,
     ServicesModule,
     StaffModule,
     AppointmentsModule,

@@ -1,9 +1,19 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { CurrentUser, Roles, type AuthUser } from '../auth/decorators.js';
 import {
   createStaffSchema,
+  timeOffSchema,
   workingHoursSchema,
   type CreateStaffInput,
+  type TimeOffInput,
   type WorkingHoursInput,
 } from './staff.schemas.js';
 import { StaffService } from './staff.service.js';
@@ -34,5 +44,25 @@ export class StaffController {
     @Body({ schema: workingHoursSchema }) body: WorkingHoursInput,
   ) {
     return this.staff.setWorkingHours(user.tenantId, staffId, body);
+  }
+
+  @Post(':id/time-off')
+  @Roles(['OWNER', 'ADMIN'])
+  addTimeOff(
+    @CurrentUser() user: AuthUser,
+    @Param('id') staffId: string,
+    @Body({ schema: timeOffSchema }) body: TimeOffInput,
+  ) {
+    return this.staff.addTimeOff(user.tenantId, staffId, body);
+  }
+
+  @Delete(':id/time-off/:offId')
+  @Roles(['OWNER', 'ADMIN'])
+  removeTimeOff(
+    @CurrentUser() user: AuthUser,
+    @Param('id') staffId: string,
+    @Param('offId') id: string,
+  ) {
+    return this.staff.removeTimeOff(user.tenantId, staffId, id);
   }
 }

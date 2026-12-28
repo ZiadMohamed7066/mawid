@@ -6,6 +6,7 @@ import {
   type SlotsQuery,
 } from '../appointments/appointments.schemas.js';
 import { Public } from '../auth/decorators.js';
+import { WriteLimit } from '../rate-limit.js';
 import { PublicService } from './public.service.js';
 
 @Public() // every route here works without login
@@ -26,6 +27,7 @@ export class PublicController {
     return this.publicService.slots(slug, query);
   }
 
+  @WriteLimit()
   @Post('book')
   book(
     @Param('slug') slug: string,

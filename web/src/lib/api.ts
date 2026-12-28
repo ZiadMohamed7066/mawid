@@ -41,6 +41,15 @@ export function errorText(error: unknown, t: Dict, special: Partial<Record<numbe
 // Shapes returned by the API (they match the `select` blocks in the backend services).
 export type Role = "OWNER" | "ADMIN" | "STAFF";
 export type Status = "BOOKED" | "CONFIRMED" | "DONE" | "NO_SHOW" | "CANCELLED";
+
+/** Which status may follow which: the same table as the API (NEXT_STATUS in appointments.schemas.ts). */
+export const NEXT_STATUS: Record<Status, readonly Status[]> = {
+  BOOKED: ["CONFIRMED", "DONE", "NO_SHOW", "CANCELLED"],
+  CONFIRMED: ["BOOKED", "DONE", "NO_SHOW", "CANCELLED"],
+  DONE: ["CONFIRMED", "NO_SHOW"],
+  NO_SHOW: ["CONFIRMED", "DONE"],
+  CANCELLED: ["BOOKED"],
+};
 export type Me = {
   id: string;
   name: string;
@@ -50,7 +59,15 @@ export type Me = {
 };
 export type Service = { id: string; nameAr: string; nameEn: string; durationMin: number; price: number };
 export type WorkingBlock = { weekday: number; startTime: string; endTime: string };
-export type StaffMember = { id: string; name: string; email: string; role: Role; workingHours: WorkingBlock[] };
+export type TimeOff = { id: string; startsAt: string; endsAt: string; reason: string | null };
+export type StaffMember = {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  workingHours: WorkingBlock[];
+  timeOff: TimeOff[]; // only what hasn't ended yet
+};
 export type Appointment = {
   id: string;
   startsAt: string;

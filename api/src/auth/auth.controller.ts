@@ -1,3 +1,4 @@
+import { AuthLimit } from '../rate-limit.js';
 import { Body, Controller, Get, HttpCode, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
@@ -28,6 +29,7 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Public()
+  @AuthLimit()
   @Post('signup')
   async signup(
     @Body({ schema: signupSchema }) body: SignupInput,
@@ -38,6 +40,7 @@ export class AuthController {
   }
 
   @Public()
+  @AuthLimit()
   @Post('login')
   @HttpCode(200) // signing in creates nothing, so 200 not 201
   async login(

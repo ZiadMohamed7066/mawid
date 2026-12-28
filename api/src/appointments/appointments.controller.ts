@@ -1,3 +1,4 @@
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -37,6 +38,7 @@ export class AppointmentsController {
    * gets { type, appointment } each time one of this clinic's appointments changes.
    * shortcut: the stream keeps its user until the browser disconnects; end it on logout once tokens can be revoked.
    */
+  @SkipThrottle() // the browser reconnects by itself; one open stream per tab
   @Sse('events')
   events(@CurrentUser() user: AuthUser): Observable<MessageEvent> {
     const changes = this.appointments.changes.pipe(

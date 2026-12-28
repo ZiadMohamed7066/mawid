@@ -47,8 +47,13 @@ export function weekdayOf(date: string, timezone: string) {
 
 /** The UTC start and end of a calendar day in the clinic's timezone. */
 export function dayRange(date: string, timezone: string) {
-  const start = DateTime.fromISO(date, { zone: timezone }).startOf('day');
-  return { from: start.toJSDate(), to: start.plus({ days: 1 }).toJSDate() };
+  const day = DateTime.fromISO(date, { zone: timezone });
+  // The next day's own midnight, not start + 1 day: when midnight doesn't exist (Egypt's spring
+  // switch, the day starts at 01:00), adding a day would keep 01:00 and swallow the next day's first hour.
+  return {
+    from: day.startOf('day').toJSDate(),
+    to: day.plus({ days: 1 }).startOf('day').toJSDate(),
+  };
 }
 
 /** The calendar date ("2026-12-07") of an instant, as seen in the clinic's timezone. */

@@ -21,6 +21,7 @@ model Tenant {
   users        User[]
   services     Service[]
   workingHours WorkingHours[]
+  timeOff      TimeOff[]
   patients     Patient[]
   appointments Appointment[]
 }
@@ -43,6 +44,7 @@ model User {
   createdAt    DateTime @default(now())
 
   workingHours WorkingHours[]
+  timeOff      TimeOff[]
   appointments Appointment[]
 }
 
@@ -71,6 +73,21 @@ model WorkingHours {
   endTime   String // "17:00"
 
   @@index([staffId])
+}
+
+// A one-off break from the weekly hours: a holiday, a sick day, or a few hours away.
+// Nobody can book or move a visit into it. (A daily break is simply two working blocks.)
+model TimeOff {
+  id       String   @id @default(cuid())
+  tenantId String
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  staffId  String
+  staff    User     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
+  reason   String?
+
+  @@index([staffId, endsAt])
 }
 
 model Patient {

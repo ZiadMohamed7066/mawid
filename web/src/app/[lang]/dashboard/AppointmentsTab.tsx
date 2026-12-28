@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Dict } from "@/i18n";
-import { api, ApiError, errorText, type Appointment, type AppointmentChange, type Me, type Status } from "@/lib/api";
+import { api, ApiError, errorText, NEXT_STATUS, type Appointment, type AppointmentChange, type Me, type Status } from "@/lib/api";
 import { addDays, dateIn, formatDateTime, formatTime, todayIn, weekStart } from "@/lib/format";
 import { WeekView } from "./WeekView";
 
@@ -236,7 +236,10 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
                       value={a.status}
                       onChange={(e) => changeStatus(a.id, e.target.value as Status)}
                     >
-                      {(Object.keys(t.statuses) as Status[]).map((s) => (
+                      {/* only the statuses this visit can take next (the API refuses the others with 409) */}
+                      {(Object.keys(t.statuses) as Status[])
+                        .filter((s) => s === a.status || NEXT_STATUS[a.status].includes(s))
+                        .map((s) => (
                         <option key={s} value={s}>
                           {t.statuses[s]}
                         </option>

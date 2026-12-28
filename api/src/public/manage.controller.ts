@@ -8,8 +8,12 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { AppointmentsService } from '../appointments/appointments.service.js';
-import { validManageToken } from '../appointments/manage-token.js';
+import {
+  manageLinkOpen,
+  validManageToken,
+} from '../appointments/manage-token.js';
 import { Public } from '../auth/decorators.js';
+import { WriteLimit } from '../rate-limit.js';
 
 const rescheduleSchema = z.object({ startsAt: z.iso.datetime() }); // one of the free slots
 type RescheduleInput = z.infer<typeof rescheduleSchema>;
@@ -27,16 +31,20 @@ export class ManageController {
   async view(@Param('id') id: string, @Param('token') token: string) {
     this.check(id, token);
     const appointment = await this.appointments.forPatient(id);
-    if (!appointment) throw new NotFoundException('Appointment not found');
+    // An old link (a week after the visit) gets the same 404: nothing left to see or change.
+    if (!appointment || !manageLinkOpen(appointment.endsAt))
+      throw new NotFoundException('Appointment not found');
     return appointment;
   }
 
+  @WriteLimit()
   @Post('cancel')
   cancel(@Param('id') id: string, @Param('token') token: string) {
     this.check(id, token);
     return this.appointments.cancelByPatient(id);
   }
 
+  @WriteLimit()
   @Post('reschedule')
   reschedule(
     @Param('id') id: string,

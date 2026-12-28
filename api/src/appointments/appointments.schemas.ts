@@ -18,6 +18,24 @@ export const statusSchema = z.object({
   status: z.enum(['BOOKED', 'CONFIRMED', 'DONE', 'NO_SHOW', 'CANCELLED']),
 });
 export type StatusInput = z.infer<typeof statusSchema>;
+type Status = StatusInput['status'];
+
+/**
+ * Which status may follow which. DONE <-> NO_SHOW and back to CONFIRMED fix a mis-click;
+ * a cancelled visit can only be restored to BOOKED (and only if it is upcoming and its time is still free).
+ * Setting the same status again is always allowed (no change).
+ */
+export const NEXT_STATUS: Record<Status, readonly Status[]> = {
+  BOOKED: ['CONFIRMED', 'DONE', 'NO_SHOW', 'CANCELLED'],
+  CONFIRMED: ['BOOKED', 'DONE', 'NO_SHOW', 'CANCELLED'],
+  DONE: ['CONFIRMED', 'NO_SHOW'],
+  NO_SHOW: ['CONFIRMED', 'DONE'],
+  CANCELLED: ['BOOKED'],
+};
+
+export function canChangeStatus(from: Status, to: Status) {
+  return from === to || NEXT_STATUS[from].includes(to);
+}
 
 export const slotsQuerySchema = z.object({
   serviceId: z.string().min(1),
