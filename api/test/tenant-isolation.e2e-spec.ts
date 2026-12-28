@@ -126,8 +126,6 @@ describe('Clinic isolation in the database client (e2e)', () => {
     );
     await expect(prisma.patient.count()).rejects.toThrow(TenantScopeError);
     // The deliberate exception still works, and says so in the code.
-    expect(
-      await acrossTenants(() => prisma.tenant.count()),
-    ).toBeGreaterThan(0);
+    expect(await acrossTenants(() => prisma.tenant.count())).toBeGreaterThan(0);
   });
 });

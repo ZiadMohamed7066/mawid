@@ -133,9 +133,7 @@ export const tenantIsolation = Prisma.defineExtension({
   query: {
     $allModels: {
       async $allOperations({ model, operation, args, query }) {
-        return query(
-          scopeArgs(model, operation, args as Args) as typeof args,
-        );
+        return query(scopeArgs(model, operation, args as Args) as typeof args);
       },
     },
   },

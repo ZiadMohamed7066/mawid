@@ -219,7 +219,10 @@ describe('Mawid API (e2e)', () => {
     const owner = await signupClinic('clinic-rq');
     const slug = `clinic-rq-${run}`;
     const { body: me } = await owner.get('/auth/me').expect(200);
-    const { body: service } = await owner.post('/services').send(checkup).expect(201);
+    const { body: service } = await owner
+      .post('/services')
+      .send(checkup)
+      .expect(201);
     const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
       weekday,
       startTime: '09:00',
@@ -269,7 +272,9 @@ describe('Mawid API (e2e)', () => {
         .send({ date, time })
         .expect(200);
     const moved = await reminders.getJob(visit.id);
-    const startsAt = DateTime.fromISO(`${date}T12:00`, { zone: 'Africa/Cairo' });
+    const startsAt = DateTime.fromISO(`${date}T12:00`, {
+      zone: 'Africa/Cairo',
+    });
     expect(moved!.timestamp + moved!.delay).toBeCloseTo(
       startsAt.minus({ days: 1 }).toMillis(),
       -4, // within ~10 s
@@ -283,7 +288,10 @@ describe('Mawid API (e2e)', () => {
     const a = await signupClinic('clinic-iso-a');
     const slugA = `clinic-iso-a-${run}`;
     const { body: meA } = await a.get('/auth/me').expect(200);
-    const { body: service } = await a.post('/services').send(checkup).expect(201);
+    const { body: service } = await a
+      .post('/services')
+      .send(checkup)
+      .expect(201);
     const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({
       weekday,
       startTime: '09:00',
