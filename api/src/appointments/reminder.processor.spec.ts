@@ -62,6 +62,20 @@ describe('ReminderProcessor', () => {
     expect(mail.text).toMatch(/\/en\/manage\/appt-1\/[\w-]{43}/);
   });
 
+  it("sends from MAIL_FROM, under the clinic's name", async () => {
+    process.env.MAIL_FROM = 'reminders@mawid.example';
+    await setup(
+      appointment({
+        tenant: { name: 'Dr. "Nile" Dental', timezone: 'Africa/Cairo' },
+      }),
+    ).run('send');
+    delete process.env.MAIL_FROM;
+    expect(sendMail.mock.calls[0][0].from).toEqual({
+      name: 'Dr. "Nile" Dental',
+      address: 'reminders@mawid.example',
+    });
+  });
+
   it('lets a failing mail server fail the job, so BullMQ retries it', async () => {
     sendMail.mockRejectedValueOnce(new Error('SMTP down'));
     await expect(setup(appointment()).run('send')).rejects.toThrow('SMTP down');

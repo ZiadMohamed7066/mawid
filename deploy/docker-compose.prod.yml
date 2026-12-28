@@ -1,0 +1,135 @@
+# Production: the whole platform on one server (see docs/adr/0003-hosting.md and deploy/RUNBOOK.md).
+#
+#   cp .env.example .env   # then fill it in
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Only Caddy is reachable from outside (ports 80 and 443). Everything else talks on the private network.
+# Images come from GitHub's registry (TAG picks the version; roll back by setting the previous TAG).
+# "build:" lets the same file build the images locally, for testing on a laptop.
+
+name: mawid-prod # not "mawid": that is the dev stack's name (../docker-compose.yml), and the two must never mix
+
+x-restart: &restart
+  restart: unless-stopped
+  logging: # Docker keeps container logs; cap them so the disk never fills up
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: "3001"
+  DATABASE_URL: postgresql://mawid:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/mawid
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  MANAGE_SECRET: ${MANAGE_SECRET:?set MANAGE_SECRET in .env}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST in .env}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  MAIL_FROM: ${MAIL_FROM:-no-reply@${DOMAIN}}
+  WEB_URL: https://${DOMAIN:?set DOMAIN in .env}
+  # Visitor -> Caddy -> Next (/api rewrite) -> API: two proxies in front, so the real visitor IP is 2 hops back.
+  TRUST_PROXY_HOPS: "2"
+
+services:
+  caddy: # HTTPS (free certificates from Let's Encrypt, renewed by itself) and the only public door
+    <<: *restart
+    image: caddy:2-alpine
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp" # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep them, or Let's Encrypt rate-limits new ones
+      - caddy_config:/config
+    depends_on:
+      web: { condition: service_healthy }
+
+  web:
+    <<: *restart
+    image: ghcr.io/${IMAGE_OWNER:-ziadmohamed7066}/mawid-web:${TAG:-latest}
+    build:
+      context: ../web
+      args: { API_URL: "http://api:3001" }
+    environment:
+      API_URL: http://api:3001
+    depends_on:
+      api: { condition: service_healthy }
+
+  api:
+    <<: *restart
+    image: ghcr.io/${IMAGE_OWNER:-ziadmohamed7066}/mawid-api:${TAG:-latest}
+    build: { context: ../api }
+    environment: *api-env
+    stop_grace_period: 30s # time to finish requests and close SSE streams before a forced kill
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  migrate: # runs once per deploy, before the API starts: applies new database migrations
+    image: ghcr.io/${IMAGE_OWNER:-ziadmohamed7066}/mawid-api:${TAG:-latest}
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment: *api-env
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *restart
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mawid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: mawid
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mawid -d mawid"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    shm_size: 256mb
+
+  redis: # BullMQ jobs (the reminders) live here: saved to disk, and never evicted
+    <<: *restart
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backup: # nightly database dump, kept 14 days here and copied off the server (deploy/backup/)
+    <<: *restart
+    image: ghcr.io/${IMAGE_OWNER:-ziadmohamed7066}/mawid-backup:${TAG:-latest}
+    build: { context: ./backup }
+    environment:
+      PGHOST: postgres
+      PGUSER: mawid
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: mawid
+      TZ: Africa/Cairo
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      RCLONE_REMOTE: ${RCLONE_REMOTE:-} # e.g. b2:mawid-backups ; empty = keep on this server only
+      RCLONE_CONFIG_B2_TYPE: b2
+      RCLONE_CONFIG_B2_ACCOUNT: ${B2_KEY_ID:-}
+      RCLONE_CONFIG_B2_KEY: ${B2_APP_KEY:-}
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-} # e.g. a healthchecks.io URL: it alerts you when a night is missed
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  backups:
+  caddy_data:
+  caddy_config:

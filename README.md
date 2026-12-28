@@ -55,8 +55,9 @@ Patients get an email reminder before their visit.
 - [x] **Breaks and time off**: a daily break per working day (saved as two working blocks), and one-off time off per doctor (whole days or a few hours, with a reason). Patients can't book those times and the dashboard can't move a visit into them; visits already booked inside new time off are listed so the clinic can move or cancel them. The week view shows time off as a striped area
 - [ ] Paymob subscriptions (Free / Pro)
 - [ ] Analytics (bookings, no-show rate, revenue)
-- [ ] Hardening: Swagger docs, rate limiting, logs, health check, browser tests
-- [ ] Deployment + CI (GitHub Actions)
+- [x] **Hardening**: rate limiting, security headers, JSON logs, health and readiness checks, clean shutdown, browser tests in both languages with an accessibility check
+- [x] **Deployment + CI**: checks on every pull request; tagged releases ship as Docker images with HTTPS, nightly backups and a tested restore (see [Deployment](#deployment))
+- [ ] Swagger docs
 
 ## Tech stack
 
@@ -146,6 +147,8 @@ Mawid/
 cd api
 npm test            # unit tests: slot calculation, timezones (no database needed)
 npm run test:e2e    # whole API against the real database (docker compose must be up)
+cd ../web
+npm run test:e2e    # browser tests in Arabic and English, with an accessibility check
 ```
 
 ### Useful commands
@@ -163,7 +166,7 @@ npm run test:e2e    # whole API against the real database (docker compose must b
 
 ---
 
-## Design decisions (good interview talking points)
+## Design decisions
 
 1. **Tenant isolation** — every query includes `tenantId`; updates/deletes use `updateMany/deleteMany({ where: { id, tenantId } })` so another clinic's id simply matches nothing (404).
 2. **Double-booking prevention** — checked twice: the app only accepts a currently free slot, and the database has
@@ -176,17 +179,11 @@ npm run test:e2e    # whole API against the real database (docker compose must b
 8. **Drag and drop without a library** — plain pointer events with `setPointerCapture`; the drop column is found from the columns' real screen positions, so the same code works left-to-right and right-to-left. The API takes the new time as the clinic's wall clock (`{ date, time }`) rather than a UTC instant, so the browser never does timezone math, and `PATCH /appointments/:id` reuses the overlap constraint, so a drag can never double-book.
 9. **Signed links instead of patient accounts** — patients never sign up. Each email carries an HMAC-signed link (`node:crypto`, constant-time compare), so there is no token table to keep, and the same free-slot and overlap rules protect a patient's reschedule as a new booking.
 
-## Known shortcuts (Phase 2 candidates)
+## Deployment
 
-Marked in the code with `shortcut:` comments.
-
-- Owner sets a first password for staff — email invitations later
-- One break per day in the hours editor (the API accepts any number of working blocks)
-- A user belongs to one clinic (add a Membership table for multi-clinic staff)
-- Prices are whole numbers
-- No refresh tokens / password reset yet; the login cookie lasts 7 days
-- No rate limiting on the public booking endpoint yet
-- Live updates go through an in-memory event stream, so they only reach dashboards connected to the same API process (use Redis pub/sub when running several API instances)
+Production runs on one server with Docker Compose: Caddy (HTTPS), the web app, the API, PostgreSQL, Redis and a
+nightly backup. Everything is in [`deploy/`](deploy/), and [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) covers setup,
+releases, rollback, backups and restore. Releases are tags (`v1.2.0`) built and shipped by `.github/workflows/deploy.yml`.
 
 ## Working offline
 

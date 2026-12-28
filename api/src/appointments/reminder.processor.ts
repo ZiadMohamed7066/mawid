@@ -12,9 +12,13 @@ import { manageLink } from './manage-token.js';
 @Processor('reminders')
 export class ReminderProcessor extends WorkerHost {
   // In development this goes to Mailpit: open http://localhost:8025 to read the emails.
+  // In production, a mail provider (port 587, with SMTP_USER/SMTP_PASS); STARTTLS is used when offered.
   private readonly mailer = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT ?? 1025),
+    auth: process.env.SMTP_USER
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+      : undefined,
   });
 
   constructor(
@@ -72,7 +76,11 @@ export class ReminderProcessor extends WorkerHost {
     }[job.name as 'booked' | 'moved' | 'send'];
 
     await this.mailer.sendMail({
-      from: `"${tenant.name}" <no-reply@mawid.local>`,
+      // The clinic's name, sent from our own domain (SPF/DKIM pass); an object so nodemailer quotes the name.
+      from: {
+        name: tenant.name,
+        address: process.env.MAIL_FROM ?? 'no-reply@mawid.local',
+      },
       to: appointment.patient.email, // checked above: not null
       subject: text.subject,
       text: [

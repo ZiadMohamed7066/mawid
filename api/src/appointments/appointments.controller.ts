@@ -9,7 +9,16 @@ import {
   Sse,
   type MessageEvent,
 } from '@nestjs/common';
-import { filter, map, merge, interval, type Observable } from 'rxjs';
+import {
+  endWith,
+  filter,
+  ignoreElements,
+  interval,
+  map,
+  merge,
+  takeUntil,
+  type Observable,
+} from 'rxjs';
 import { CurrentUser, type AuthUser } from '../auth/decorators.js';
 import {
   dayQuerySchema,
@@ -47,8 +56,14 @@ export class AppointmentsController {
         data: { type, appointment, byPatient },
       })),
     );
-    // A comment line every 20s keeps proxies from closing a quiet connection.
-    const keepAlive = interval(20_000).pipe(map(() => ({ comment: 'ping' })));
+    // Fires once when the change stream ends (the server is shutting down).
+    const ended = changes.pipe(ignoreElements(), endWith(true));
+    // A comment line every 20s keeps proxies from closing a quiet connection. It must stop when the
+    // changes end: merge() only completes when every source does, and an open stream blocks shutdown.
+    const keepAlive = interval(20_000).pipe(
+      map(() => ({ comment: 'ping' })),
+      takeUntil(ended),
+    );
     return merge(changes, keepAlive);
   }
 

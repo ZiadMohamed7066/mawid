@@ -1,0 +1,33 @@
+# Run the production stack on a laptop, to test it before a real server exists:
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.localtest.yml --env-file localtest.env up -d --build --wait
+#   open https://localhost:8443  (Caddy's own certificate: the browser warns once)
+#
+# Differences from production: emails go to a Mailpit inbox (http://localhost:8026) instead of a provider,
+# ports 8080/8443 instead of 80/443, and its own project name so its volumes never touch real data.
+name: mawid-localtest
+
+services:
+  caddy:
+    ports: !override
+      - "8080:80"
+      - "8443:443"
+
+  api:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USER: ""
+      MAIL_FROM: no-reply@localhost
+      WEB_URL: https://localhost:8443
+      # 1 = the real limits. The browser tests run as one visitor, so they start the stack with 100.
+      THROTTLE_SCALE: ${THROTTLE_SCALE:-1}
+
+  migrate:
+    environment:
+      SMTP_HOST: mailpit
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8026:8025"

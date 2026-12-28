@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 const API_URL = process.env.API_URL ?? "http://127.0.0.1:3001";
 
 const nextConfig: NextConfig = {
+  output: "standalone", // .next/standalone: a small server.js with only the files it needs (see web/Dockerfile)
   turbopack: {
     rules: {
       "*.css": {

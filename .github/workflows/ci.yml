@@ -122,7 +122,8 @@ jobs:
         run: npm ci && npx prisma generate && npx prisma migrate deploy && npm run build
       - name: Build the web app
         working-directory: web
-        run: npm ci && npm run build
+        # The standalone server serves public/ and .next/static/ only once they're copied next to it.
+        run: npm ci && npm run build && cp -r public .next/standalone/ && cp -r .next/static .next/standalone/.next/
       - name: Install Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
@@ -135,3 +136,39 @@ jobs:
           name: playwright-report
           path: web/playwright-report
           retention-days: 7
+
+  # The production setup itself: build the images, start the whole stack behind HTTPS, check it answers,
+  # make a backup and restore it into a scratch database, and stop the API cleanly (no forced kill).
+  stack:
+    needs: [api, web]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy
+    env:
+      COMPOSE: docker compose -f docker-compose.prod.yml -f docker-compose.localtest.yml --env-file localtest.env
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test settings (throwaway secrets)
+        run: |
+          {
+            echo "DOMAIN=localhost"; echo "TAG=ci"; echo "IMAGE_OWNER=local"; echo "SMTP_HOST=mailpit"
+            for v in POSTGRES_PASSWORD JWT_SECRET MANAGE_SECRET; do echo "$v=$(openssl rand -hex 32)"; done
+          } > localtest.env
+      - name: Build and start
+        run: $COMPOSE up -d --build --wait --wait-timeout 300
+      - name: Answers over HTTPS
+        run: |
+          curl -fsSk https://localhost:8443/api/ready | grep -q '"database":{[^}]*"status":"up"'
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/ar)" = 200
+      - name: Backup and restore drill
+        run: |
+          $COMPOSE exec -T backup backup.sh
+          $COMPOSE exec -T backup restore-drill.sh
+      - name: Clean shutdown
+        run: |
+          $COMPOSE stop api
+          test "$(docker inspect mawid-localtest-api-1 --format '{{.State.ExitCode}}')" = 0
+      - name: Logs on failure
+        if: failure()
+        run: $COMPOSE logs --tail 100
