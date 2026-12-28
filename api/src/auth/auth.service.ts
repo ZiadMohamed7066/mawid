@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -100,6 +101,18 @@ export class AuthService {
     if (!user || !passwordOk)
       throw new UnauthorizedException('Wrong email or password');
     return this.jwt.signAsync({ sub: user.id });
+  }
+
+  /** Demo mode only (DemoModule): signs in as the owner of a demo clinic, no password needed. */
+  async demoLogin(slug: string) {
+    const owner = await acrossTenants(() =>
+      this.prisma.user.findFirst({
+        where: { role: 'OWNER', tenant: { slug } },
+        select: { id: true },
+      }),
+    );
+    if (!owner) throw new NotFoundException('Demo clinic not found');
+    return this.jwt.signAsync({ sub: owner.id });
   }
 
   me(userId: string) {

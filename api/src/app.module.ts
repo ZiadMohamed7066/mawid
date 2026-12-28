@@ -6,6 +6,7 @@ import { StaffModule } from './staff/staff.module.js';
 import { AppointmentsModule } from './appointments/appointments.module.js';
 import { PublicModule } from './public/public.module.js';
 import { HealthModule } from './health/health.module.js';
+import { DemoModule } from './demo/demo.module.js';
 import { RateLimitModule } from './rate-limit.js';
 
 @Module({
@@ -24,6 +25,8 @@ import { RateLimitModule } from './rate-limit.js';
     StaffModule,
     AppointmentsModule,
     PublicModule,
+    // The public demo (one-click login, nightly reset). Off unless the server is the live demo.
+    ...(process.env.DEMO_MODE === 'true' ? [DemoModule] : []),
   ],
 })
 export class AppModule {}

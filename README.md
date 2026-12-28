@@ -133,10 +133,18 @@ Mawid/
    ```
 5. Open **http://localhost:3000** → create your clinic → add a service → open the **Staff** tab and set working hours → click **"Your booking page"** and book.
 
-   **Or load demo data** (in `api/`): `npm run seed` creates "Nile Dental Clinic" with 3 doctors, a receptionist,
-   4 services, 24 patients and ~400 appointments over 4 weeks (past ones done / no-show, future ones booked / confirmed).
-   Log in as `owner@mawid.demo` (or `admin@`, `ahmed@`, `nour@mawid.demo`), password `password123`;
-   the booking page is **http://localhost:3000/ar/c/demo**. Running it again resets the demo clinic only.
+   **Or load demo data** (in `api/`): `npm run seed` creates three clinics, each with 3 doctors, a receptionist,
+   4 services, 16 patients and 4 weeks of visits around today (past ones done / no-show, future ones booked / confirmed):
+
+   | Clinic | City and week | Owner login | Booking page |
+   |---|---|---|---|
+   | Riyadh Smile Dental | Riyadh, Sun–Thu, morning and evening shifts | `owner@riyadh.mawid.demo` | `/ar/c/demo-riyadh` |
+   | Al Waha Family Clinic | Dubai, Mon–Fri | `owner@dubai.mawid.demo` | `/ar/c/demo-dubai` |
+   | Nile Dental Clinic | Cairo, Sat–Thu | `owner@cairo.mawid.demo` | `/ar/c/demo-cairo` |
+
+   The password is `password123` (also `reception@…` and the doctors; `npm run seed` lists them all).
+   Running it again resets the demo clinics only. With `DEMO_MODE=true` in `api/.env`, the login page also
+   offers one-click demo logins, and the demo clinics reset every night at 03:00 (Riyadh).
 6. Emails (reminders) land in Mailpit: **http://localhost:8025**
 
 > `api/.env` holds local development settings. For a fresh copy: `cp api/.env.example api/.env`.

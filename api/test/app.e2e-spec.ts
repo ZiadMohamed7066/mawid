@@ -849,4 +849,12 @@ describe('Mawid API (e2e)', () => {
 
   it('refuses the live stream without login (401)', () =>
     request(server).get('/appointments/events').expect(401));
+
+  it('has no demo login unless DEMO_MODE is on', async () => {
+    await request(server).get('/demo/clinics').expect(404);
+    await request(server)
+      .post('/demo/login')
+      .send({ clinic: 'riyadh' })
+      .expect(404);
+  });
 });

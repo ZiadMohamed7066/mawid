@@ -31,6 +31,8 @@ x-api-env: &api-env
   WEB_URL: https://${DOMAIN:?set DOMAIN in .env}
   # Visitor -> Caddy -> Next (/api rewrite) -> API: two proxies in front, so the real visitor IP is 2 hops back.
   TRUST_PROXY_HOPS: "2"
+  # true only on the public demo server: one-click demo logins and a nightly reset of the demo clinics.
+  DEMO_MODE: ${DEMO_MODE:-false}
 
 services:
   caddy: # HTTPS (free certificates from Let's Encrypt, renewed by itself) and the only public door

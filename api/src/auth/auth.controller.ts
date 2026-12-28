@@ -16,7 +16,7 @@ import {
 } from './decorators.js';
 
 // The token goes in an httpOnly cookie: JavaScript in the browser can't read it, so XSS can't steal it.
-const COOKIE_OPTIONS = {
+export const COOKIE_OPTIONS = {
   httpOnly: true,
   sameSite: 'lax',
   secure: process.env.NODE_ENV === 'production',

@@ -22,6 +22,7 @@ services:
       WEB_URL: https://localhost:8443
       # 1 = the real limits. The browser tests run as one visitor, so they start the stack with 100.
       THROTTLE_SCALE: ${THROTTLE_SCALE:-1}
+      DEMO_MODE: "true"
 
   migrate:
     environment:

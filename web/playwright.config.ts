@@ -28,7 +28,7 @@ export default defineConfig({
       cwd: "../api",
       url: "http://localhost:3001/health",
       reuseExistingServer: !CI,
-      env: { THROTTLE_SCALE: "100" }, // every test request comes from one address
+      env: { THROTTLE_SCALE: "100", DEMO_MODE: "true" }, // one test address; demo clinics for demo.spec.ts
       timeout: 60_000,
     },
     {

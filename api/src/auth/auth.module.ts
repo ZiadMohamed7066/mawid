@@ -19,5 +19,6 @@ import { AuthService } from './auth.service.js';
     AuthService,
     { provide: APP_GUARD, useClass: AuthGuard }, // every route needs login unless marked @Public()
   ],
+  exports: [AuthService], // the demo login (DemoModule) signs in through it
 })
 export class AuthModule {}

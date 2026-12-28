@@ -162,5 +162,11 @@
     "404": "This no longer exists. Please reload the page.",
     "409": "This clashes with something that just changed. Please reload and try again.",
     "other": "Something went wrong. Please check your connection and try again."
+  },
+  "demo": {
+    "title": "Try a demo clinic",
+    "intro": "No sign-up needed. Open a clinic dashboard with sample doctors, patients and visits. The demo resets every night.",
+    "open": "Open the {city} demo",
+    "opening": "Opening…"
   }
 }
