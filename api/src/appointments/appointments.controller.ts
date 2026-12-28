@@ -45,7 +45,7 @@ export class AppointmentsController {
   /**
    * Live calendar (Server-Sent Events): the dashboard keeps this request open and
    * gets { type, appointment } each time one of this clinic's appointments changes.
-   * shortcut: the stream keeps its user until the browser disconnects; end it on logout once tokens can be revoked.
+   * The stream ends when the dashboard closes it (leaving the page or signing out) or the server shuts down.
    */
   @SkipThrottle() // the browser reconnects by itself; one open stream per tab
   @Sse('events')

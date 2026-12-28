@@ -79,7 +79,7 @@ export class AppointmentsService implements BeforeApplicationShutdown {
   /**
    * Live calendar: emits every change, with the changed appointment, so dashboards update that one row.
    * The dashboard listens through GET /appointments/events (Server-Sent Events).
-   * shortcut: in-memory, so it only reaches dashboards connected to this API process; use Redis pub/sub when running several instances.
+   * Note: in-memory, so it only reaches dashboards connected to this API process; use Redis pub/sub when running several instances.
    */
   readonly changes = new Subject<AppointmentChange>();
   private readonly logger = new Logger(AppointmentsService.name);

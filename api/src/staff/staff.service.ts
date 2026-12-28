@@ -44,7 +44,7 @@ export class StaffService {
     });
   }
 
-  // shortcut: the owner sets a first password and shares it, add email invitations later.
+  // Note: the owner sets a first password and shares it, add email invitations later.
   async create(tenantId: string, input: CreateStaffInput) {
     try {
       return await this.prisma.user.create({
