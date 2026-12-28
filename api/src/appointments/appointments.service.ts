@@ -11,6 +11,7 @@ import { Queue } from 'bullmq';
 import { DateTime } from 'luxon';
 import { Subject } from 'rxjs';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { acrossTenants } from '../prisma/tenant-scope.js';
 import {
   canChangeStatus,
   type BookInput,
@@ -313,6 +314,17 @@ export class AppointmentsService implements BeforeApplicationShutdown {
     if (off) throw new ConflictException('The doctor is off at this time');
 
     return this.applyMove(tenantId, id, startsAt, endsAt, false);
+  }
+
+  /** The clinic of an appointment: the patient's link names the visit, not the clinic. */
+  async clinicOf(id: string) {
+    const row = await acrossTenants(() =>
+      this.prisma.appointment.findUnique({
+        where: { id },
+        select: { tenantId: true },
+      }),
+    );
+    return row?.tenantId;
   }
 
   /** The patient's own appointment, opened from the link in their email. */

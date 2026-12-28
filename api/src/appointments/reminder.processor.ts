@@ -4,6 +4,7 @@ import { AppointmentsService } from './appointments.service.js';
 import { DateTime } from 'luxon';
 import nodemailer from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { acrossTenants } from '../prisma/tenant-scope.js';
 import { manageLink } from './manage-token.js';
 
 // Background worker: BullMQ calls process() when an email job is due (see AppointmentsService).
@@ -38,7 +39,12 @@ export class ReminderProcessor extends WorkerHost {
     );
   }
 
-  async process(job: Job<{ appointmentId: string }>) {
+  // Jobs run outside any request, for every clinic: the one deliberate cross-clinic worker.
+  process(job: Job<{ appointmentId: string }>) {
+    return acrossTenants(() => this.run(job));
+  }
+
+  private async run(job: Job<{ appointmentId: string }>) {
     if (job.name === 'reconcile') return this.appointments.reconcileReminders();
     const appointment = await this.prisma.appointment.findUnique({
       where: { id: job.data.appointmentId },

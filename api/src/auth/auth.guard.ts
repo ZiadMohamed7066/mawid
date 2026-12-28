@@ -9,6 +9,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { acrossTenants, enterTenant } from '../prisma/tenant-scope.js';
 import { AUTH_COOKIE, IS_PUBLIC, Roles } from './decorators.js';
 
 // Runs before EVERY route (registered globally in auth.module.ts).
@@ -38,12 +39,16 @@ export class AuthGuard implements CanActivate {
     }
 
     // Load the user on every request, so a deleted user or a changed role takes effect immediately.
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, tenantId: true, role: true },
-    });
+    // The clinic isn't known yet (it comes from this row), so this one read looks across clinics.
+    const user = await acrossTenants(() =>
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true, tenantId: true, role: true },
+      }),
+    );
     if (!user) throw new UnauthorizedException();
     request.user = user;
+    enterTenant(user.tenantId); // from here on, every query is limited to this clinic
 
     const allowedRoles = this.reflector.getAllAndOverride(Roles, targets);
     if (allowedRoles && !allowedRoles.includes(user.role))

@@ -7,6 +7,7 @@ import { JwtService } from '@nestjs/jwt';
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { acrossTenants } from '../prisma/tenant-scope.js';
 import type { LoginInput, SignupInput } from './auth.schemas.js';
 import { hashPassword, verifyPassword } from './password.js';
 
@@ -36,23 +37,27 @@ export class AuthService {
   /** Creates the clinic and its owner together (one transaction), returns a login token. */
   async signup(input: SignupInput) {
     const slug = input.slug ?? (await this.freeSlug(input.clinicName));
+    const passwordHash = await hashPassword(input.password);
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          name: input.name,
-          email: input.email,
-          passwordHash: await hashPassword(input.password),
-          role: 'OWNER',
-          tenant: {
-            create: {
-              name: input.clinicName,
-              slug,
-              timezone: input.timezone,
+      // A new clinic and its owner: there is no clinic to scope to yet.
+      const user = await acrossTenants(() =>
+        this.prisma.user.create({
+          data: {
+            name: input.name,
+            email: input.email,
+            passwordHash,
+            role: 'OWNER',
+            tenant: {
+              create: {
+                name: input.clinicName,
+                slug,
+                timezone: input.timezone,
+              },
             },
           },
-        },
-        select: { id: true },
-      });
+          select: { id: true },
+        }),
+      );
       return this.jwt.signAsync({ sub: user.id });
     } catch (error) {
       // P2002 = unique constraint failed (email or slug already used)
@@ -86,9 +91,10 @@ export class AuthService {
   }
 
   async login(input: LoginInput) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: input.email },
-    });
+    // Emails are unique across clinics, and the clinic comes from this row: a cross-clinic read.
+    const user = await acrossTenants(() =>
+      this.prisma.user.findUnique({ where: { email: input.email } }),
+    );
     // Always check the password, even for an unknown email (see password.ts).
     const passwordOk = await verifyPassword(input.password, user?.passwordHash);
     if (!user || !passwordOk)

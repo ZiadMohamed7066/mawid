@@ -5,6 +5,7 @@ import type {
   SlotsQuery,
 } from '../appointments/appointments.schemas.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { enterTenant } from '../prisma/tenant-scope.js';
 
 // What patients see without logging in. The clinic is found by its slug in the URL.
 @Injectable()
@@ -59,6 +60,7 @@ export class PublicService {
       select: { id: true },
     });
     if (!tenant) throw new NotFoundException('Clinic not found');
+    enterTenant(tenant.id); // the rest of this request only sees this clinic
     return tenant.id;
   }
 }

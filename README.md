@@ -168,7 +168,7 @@ npm run test:e2e    # browser tests in Arabic and English, with an accessibility
 
 ## Design decisions
 
-1. **Tenant isolation** — every query includes `tenantId`; updates/deletes use `updateMany/deleteMany({ where: { id, tenantId } })` so another clinic's id simply matches nothing (404).
+1. **Tenant isolation, enforced by the database client** — a Prisma Client extension adds the current clinic to every query on clinic data, from a per-request scope (`AsyncLocalStorage`) set by the auth guard or the public route. A query that forgets the filter still can't see another clinic, a query with no clinic set fails instead of running unfiltered, and the few cross-clinic operations (sign-in, the reminder worker) are marked with `acrossTenants()`. Tested against the real database, including with the extension switched off.
 2. **Double-booking prevention** — checked twice: the app only accepts a currently free slot, and the database has
    `EXCLUDE USING gist ("staffId" WITH =, tstzrange("startsAt","endsAt") WITH &&)` so a race between two requests can't create an overlap.
 3. **Timezones** — times are stored in UTC (`timestamptz`); slots are computed in the clinic's timezone with Luxon, so 09:00 in Cairo is 07:00 UTC in winter and 06:00 UTC in summer.

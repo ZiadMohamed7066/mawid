@@ -12,6 +12,7 @@ import {
 } from '../src/appointments/appointments.service.js';
 import { manageToken } from '../src/appointments/manage-token.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { acrossTenants } from '../src/prisma/tenant-scope.js';
 
 // Runs against the real Postgres + Redis from docker-compose (start them first: docker compose up -d).
 // Every run uses new emails and slugs, so it can run again and again on the same database.
@@ -203,13 +204,14 @@ describe('Mawid API (e2e)', () => {
 
     // The database constraint itself rejects an overlap, even if the app's checks were skipped.
     const prisma = app.get(PrismaService);
-    const existing = await prisma.appointment.findFirstOrThrow({
-      where: { staffId: me.id },
-    });
-    const { id: _id, createdAt: _createdAt, ...copy } = existing;
-    const error = await prisma.appointment
-      .create({ data: copy })
-      .catch((e: unknown) => e);
+    // Straight to the database, past the app and its clinic scope: a deliberate cross-clinic call.
+    const error = await acrossTenants(async () => {
+      const existing = await prisma.appointment.findFirstOrThrow({
+        where: { staffId: me.id },
+      });
+      const { id: _id, createdAt: _createdAt, ...copy } = existing;
+      return prisma.appointment.create({ data: copy });
+    }).catch((e: unknown) => e);
     expect(isOverlapError(error)).toBe(true);
   });
 
@@ -253,7 +255,10 @@ describe('Mawid API (e2e)', () => {
     remove.mockRestore();
     expect(await reminders.getJob(visit.id)).toBeFalsy(); // the reminder is missing...
 
-    await app.get(AppointmentsService).reconcileReminders();
+    // The worker runs it across all clinics (ReminderProcessor); here it is called directly.
+    await acrossTenants(() =>
+      app.get(AppointmentsService).reconcileReminders(),
+    );
     const job = await reminders.getJob(visit.id); // ...until the reconcile job runs
     expect(job?.name).toBe('send');
 
