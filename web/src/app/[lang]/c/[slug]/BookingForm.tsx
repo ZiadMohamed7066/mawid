@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { Dict } from "@/i18n";
 import { api, ApiError, errorText, type Service } from "@/lib/api";
-import { formatDateTime, formatPrice, formatTime, todayIn } from "@/lib/format";
+import { formatDateTime, formatPrice, formatTime, hijriDate, todayIn } from "@/lib/format";
 import { Field } from "../../Field";
 
 type Clinic = { name: string; timezone: string; services: Service[]; staff: { id: string; name: string }[] };
@@ -208,16 +208,25 @@ export function BookingForm({ slug, lang, t }: { slug: string; lang: string; t: 
           </select>
         </label>
 
-        <label className="block">
-          <span className="label">{b.chooseDate}</span>
-          <input
-            type="date"
-            className="input"
-            value={date}
-            min={todayIn(clinic.timezone)}
-            onChange={(e) => choose(setDate)(e.target.value)}
-          />
-        </label>
+        <div>
+          <label className="block">
+            <span className="label">{b.chooseDate}</span>
+            <input
+              type="date"
+              className="input"
+              value={date}
+              min={todayIn(clinic.timezone)}
+              onChange={(e) => choose(setDate)(e.target.value)}
+              aria-describedby={date && hijriDate(date, clinic.timezone, lang) ? "date-hijri" : undefined}
+            />
+          </label>
+          {/* The same day in the Hijri calendar, for Gulf clinics. */}
+          {date && hijriDate(date, clinic.timezone, lang) && (
+            <p id="date-hijri" className="mt-1 text-sm text-slate-600">
+              {hijriDate(date, clinic.timezone, lang)}
+            </p>
+          )}
+        </div>
 
         <div>
           <span id="times-label" className="label">

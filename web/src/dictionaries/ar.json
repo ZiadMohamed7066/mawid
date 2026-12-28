@@ -92,7 +92,10 @@
     "reason": "السبب (اختياري)",
     "addTimeOff": "إضافة إجازة",
     "timeOffInvalid": "يجب أن تكون النهاية بعد البداية.",
-    "off": "إجازة"
+    "off": "إجازة",
+    "whatsapp": "واتساب",
+    "whatsappLabel": "أرسل تذكيرًا عبر واتساب إلى {name}",
+    "whatsappText": "مرحبًا {name}، نذكّرك بموعد {service} في {clinic} يوم {when}."
   },
   "statuses": {
     "BOOKED": "محجوز",

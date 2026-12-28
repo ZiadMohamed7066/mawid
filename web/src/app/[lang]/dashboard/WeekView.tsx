@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import type { Dict } from "@/i18n";
 import { api, ApiError, errorText, type Appointment, type StaffMember, type TimeOff } from "@/lib/api";
+import { WhatsAppLink } from "./WhatsAppLink";
 import {
   addDays,
   dateIn,
@@ -40,11 +41,12 @@ export function WeekView(props: {
   meId: string; // the logged-in user: a doctor sees their own week first
   start: string; // the first day, "2026-12-05"
   timezone: string;
+  clinicName: string; // for the WhatsApp reminder text
   lang: string;
   t: Dict;
   onMoved: (appointment: Appointment) => void;
 }) {
-  const { items, meId, start, timezone, lang, t, onMoved } = props;
+  const { items, meId, start, timezone, clinicName, lang, t, onMoved } = props;
   const d = t.dashboard;
   const [staff, setStaff] = useState<StaffMember[] | null>(null);
   const [staffId, setStaffId] = useState("");
@@ -230,6 +232,7 @@ export function WeekView(props: {
           appointment={open}
           movable={canMove(open)}
           timezone={timezone}
+          clinicName={clinicName}
           lang={lang}
           t={t}
           onClose={() => setOpen(null)}
@@ -386,12 +389,13 @@ function VisitPanel(props: {
   appointment: Appointment;
   movable: boolean;
   timezone: string;
+  clinicName: string;
   lang: string;
   t: Dict;
   onClose: () => void;
   onMoved: (appointment: Appointment) => void;
 }) {
-  const { appointment: a, movable, timezone, lang, t, onClose, onMoved } = props;
+  const { appointment: a, movable, timezone, clinicName, lang, t, onClose, onMoved } = props;
   const d = t.dashboard;
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState(dateIn(a.startsAt, timezone));
@@ -430,8 +434,9 @@ function VisitPanel(props: {
         <dt className="text-slate-600">{d.service}</dt>
         <dd>{lang === "ar" ? a.service.nameAr : a.service.nameEn}</dd>
         <dt className="text-slate-600">{t.booking.phone}</dt>
-        <dd>
+        <dd className="flex flex-wrap items-center gap-x-3">
           <bdi dir="ltr">{a.patient.phone}</bdi>
+          <WhatsAppLink appointment={a} clinicName={clinicName} timezone={timezone} lang={lang} t={t} />
         </dd>
         <dt className="text-slate-600">{d.status}</dt>
         <dd>{t.statuses[a.status]}</dd>

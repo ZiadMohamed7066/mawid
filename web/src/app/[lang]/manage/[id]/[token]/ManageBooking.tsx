@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Dict } from "@/i18n";
 import { api, ApiError, errorText, type PatientAppointment } from "@/lib/api";
-import { formatDateTime, formatTime, todayIn } from "@/lib/format";
+import { formatDateTime, formatTime, hijriInstant, todayIn } from "@/lib/format";
 
 type Step = "view" | "reschedule" | "confirmCancel";
 
@@ -94,7 +94,12 @@ export function ManageBooking({ id, token, lang, t }: { id: string; token: strin
         <dt className="text-slate-500">{m.doctor}</dt>
         <dd>{appointment.staff.name}</dd>
         <dt className="text-slate-500">{m.when}</dt>
-        <dd className="font-semibold">{formatDateTime(appointment.startsAt, tz, lang)}</dd>
+        <dd>
+          <span className="font-semibold">{formatDateTime(appointment.startsAt, tz, lang)}</span>
+          {hijriInstant(appointment.startsAt, tz, lang) && (
+            <span className="block text-sm text-slate-600">{hijriInstant(appointment.startsAt, tz, lang)}</span>
+          )}
+        </dd>
         <dt className="text-slate-500">{m.status}</dt>
         <dd>{t.statuses[appointment.status]}</dd>
       </dl>

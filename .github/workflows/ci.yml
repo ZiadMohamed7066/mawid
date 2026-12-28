@@ -76,6 +76,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck # generates the route types (PageProps, LayoutProps) first
+      - run: npm test # unit tests (Node's built-in runner)
       - run: npm run build
 
   # The flows that must never break, in a real browser, in Arabic and English, with an axe

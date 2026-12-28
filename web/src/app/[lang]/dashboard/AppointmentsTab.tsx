@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Dict } from "@/i18n";
 import { api, ApiError, errorText, NEXT_STATUS, type Appointment, type AppointmentChange, type Me, type Status } from "@/lib/api";
-import { addDays, dateIn, formatDateTime, formatTime, todayIn, weekStart } from "@/lib/format";
+import { addDays, dateIn, formatDateTime, formatTime, hijriDate, todayIn, weekStart } from "@/lib/format";
 import { WeekView } from "./WeekView";
+import { WhatsAppLink } from "./WhatsAppLink";
 
 // ISO times from the API all have the same format, so comparing the text sorts them by time.
 const byTime = (a: Appointment, b: Appointment) => a.startsAt.localeCompare(b.startsAt);
@@ -130,10 +131,24 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
     <div className="card space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-end gap-2">
-          <label className="block max-w-xs flex-1">
-            <span className="label">{d.date}</span>
-            <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
-          </label>
+          <div className="max-w-xs flex-1">
+            <label className="block">
+              <span className="label">{d.date}</span>
+              <input
+                type="date"
+                className="input"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                aria-describedby={hijriDate(date, timezone, lang) ? "date-hijri" : undefined}
+              />
+            </label>
+            {/* The same day in the Hijri calendar, for Gulf clinics. */}
+            {hijriDate(date, timezone, lang) && (
+              <p id="date-hijri" className="mt-1 text-sm text-slate-600">
+                {hijriDate(date, timezone, lang)}
+              </p>
+            )}
+          </div>
           {/* Chevrons point the reading direction: flipped in Arabic. One group, so a narrow screen never splits them. */}
           <div className="flex gap-2">
             <button className="btn-light" aria-label={d.previous} onClick={() => setDate(addDays(date, -days))}>
@@ -194,6 +209,7 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
           meId={me.id}
           start={first}
           timezone={timezone}
+          clinicName={me.tenant.name}
           lang={lang}
           t={t}
           onMoved={(appointment) => setItems((list) => upsert(list, appointment, shown.current, timezone))}
@@ -226,6 +242,7 @@ export function AppointmentsTab({ me, lang, t }: { me: Me; lang: string; t: Dict
                     <span className="block text-sm text-slate-500">
                       <bdi dir="ltr">{a.patient.phone}</bdi>
                     </span>
+                    <WhatsAppLink appointment={a} clinicName={me.tenant.name} timezone={timezone} lang={lang} t={t} />
                   </td>
                   <td>{lang === "ar" ? a.service.nameAr : a.service.nameEn}</td>
                   <td>{a.staff.name}</td>

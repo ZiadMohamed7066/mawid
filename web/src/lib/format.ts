@@ -41,6 +41,26 @@ export const formatPrice = (amount: number, timezone: string, lang: string) =>
     maximumFractionDigits: 0,
   }).format(amount);
 
+/** Clinics whose patients read dates in the Hijri calendar too (Saudi Arabia, the UAE, Qatar). */
+const HIJRI_ZONES = new Set(["Asia/Riyadh", "Asia/Dubai", "Asia/Qatar"]);
+
+// Umm al-Qura, the official Hijri calendar in Saudi Arabia, built into Intl (no library).
+const hijri = (lang: string, timeZone: string) =>
+  new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-islamic-umalqura-nu-arab" : "en-u-ca-islamic-umalqura", {
+    timeZone,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
+/** "Rajab 19, 1448 AH" / "١٩ رجب ١٤٤٨ هـ" for a date string; "" where the clinic doesn't use Hijri. */
+export const hijriDate = (date: string, clinicTimezone: string, lang: string) =>
+  HIJRI_ZONES.has(clinicTimezone) ? hijri(lang, "UTC").format(utcDay(date)) : "";
+
+/** The Hijri date of a UTC time, on the clinic's calendar day; "" where the clinic doesn't use Hijri. */
+export const hijriInstant = (iso: string, clinicTimezone: string, lang: string) =>
+  HIJRI_ZONES.has(clinicTimezone) ? hijri(lang, clinicTimezone).format(new Date(iso)) : "";
+
 // Calendar math on "2026-12-07" strings. A date string has no time or timezone, so UTC arithmetic is exact here.
 const utcDay = (date: string) => new Date(`${date}T00:00:00Z`);
 

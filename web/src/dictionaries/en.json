@@ -92,7 +92,10 @@
     "reason": "Reason (optional)",
     "addTimeOff": "Add time off",
     "timeOffInvalid": "The end must be after the start.",
-    "off": "Off"
+    "off": "Off",
+    "whatsapp": "WhatsApp",
+    "whatsappLabel": "Send a WhatsApp reminder to {name}",
+    "whatsappText": "Hello {name}, a reminder of your {service} at {clinic} on {when}."
   },
   "statuses": {
     "BOOKED": "Booked",
